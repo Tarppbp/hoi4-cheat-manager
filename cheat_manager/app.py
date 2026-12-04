@@ -14,9 +14,11 @@ from .console import Console, OCR
 from .faction_session import FactionSession, chinese_aliases, game_data
 from .faction_ui import FactionPanel
 from .forces import LABELS as FORCE_LABELS, ForceSession, equipment_catalog
-from .model import (ACTIONS, CONSOLE_KEYS, DATA, DEFAULT_PROFILE, KINDS, ONCE, PRESETS, SPECS, SWITCH, TARGET, UI_SCALES,
-                    defaults, entry, execution_plan, filtered_entries, load_config, save_config, validate_hotkeys)
+from .model import (ACTIONS, ADJUST, CONSOLE_KEYS, DATA, DEFAULT_PROFILE, KINDS, ONCE, PRESETS, SPECS, SUPPLY_PRESETS, SWITCH,
+                    TARGET, UI_SCALES, defaults, entry, execution_plan, filtered_entries, load_config, save_config,
+                    supply_quantity, validate_hotkeys)
 from .runner import run
+from .supply import equipment_command, fuel_command, supply_catalog
 from .win32 import (FocusHandoff, GameInput, HotkeyListener, Interrupted, NativeSwitches, controls_released, enable_dpi,
                     find_game, wait_modifiers)
 
@@ -39,6 +41,8 @@ PARAMETERS = {
     "xp": "陆海空军经验",
     "gain_xp": "将领经验",
     "ale": "每种装备数量",
+    "ae": "数量和型号 ID",
+    "fuel": "燃油数量",
     "tp": "省份 ID（留空用鼠标）",
 }
 
@@ -87,6 +91,7 @@ class App:
         self.kind_filter = tk.StringVar(value=ALL_KINDS)
         self.checked_filter = tk.BooleanVar(value=False)
         self.profile_name = tk.StringVar(value=self.config.profile)
+        self.fuel_amount = tk.StringVar(value=str(self.config.fuel_amount))
         self.build()
         self.search.trace_add("write", lambda *_: self.refresh())
         self.root.protocol("WM_DELETE_WINDOW", self.close)
@@ -189,6 +194,13 @@ class App:
             ttk.Button(force_actions, text=title, width=1,
                        command=lambda key=service: self.request_force(key)).grid(
                            row=0, column=index, sticky="ew", padx=(0, 8 if index < 2 else 0))
+
+        supply = ttk.Frame(body)
+        supply.pack(fill="x", pady=(0, 8))
+        ttk.Label(supply, text="燃油数量").pack(side="left", padx=(0, 8))
+        ttk.Entry(supply, textvariable=self.fuel_amount, width=11).pack(side="left", padx=(0, 8))
+        ttk.Button(supply, text="一键补燃油", command=self.request_fuel).pack(side="left", padx=(0, 12))
+        ttk.Button(supply, text="指定装备补充", command=self.request_equipment).pack(side="left")
 
         profiles = ttk.Frame(body)
         profiles.pack(fill="x", pady=(0, 11))
@@ -546,7 +558,7 @@ class App:
         description = tk.StringVar()
         kind = tk.StringVar(value=item.kind if item else ONCE)
         checked = tk.BooleanVar(value=item.checked if item else True)
-        known = {spec.name.split()[0]: spec.name.partition(" ")[2] for spec in PRESETS}
+        known = {spec.name.split()[0]: spec.name.partition(" ")[2] for spec in (*PRESETS, *SUPPLY_PRESETS)}
         ttk.Label(form, text="作弊码").grid(row=0, column=0, sticky="w", padx=(0, 12))
         command_field = ttk.Combobox(form, textvariable=code, values=tuple(known), width=42)
         command_field.grid(row=0, column=1, sticky="ew")
@@ -740,6 +752,106 @@ class App:
         self.root.iconify()
         if not game.active():
             game.activate()
+
+    def supply_game(self):
+        if self.busy or self.cheat_pending or self.faction_pending or self.force_pending:
+            self.status.set("请等待当前操作完成。")
+            return None
+        game = self.game_for_ui()
+        if not game or not getattr(self.listener, "healthy", False):
+            self.status.set("请先进入本地单人非铁人局并暂停，然后从游戏打开管理器。")
+            return None
+        if self.confirmed_game != game:
+            if not messagebox.askokcancel("连接游戏", "请确认已进入本地单人非铁人地图，且游戏已暂停。", parent=self.root):
+                return None
+            self.confirmed_game = game
+        return game
+
+    def request_fuel(self):
+        try:
+            amount = supply_quantity(self.fuel_amount.get())
+        except ValueError as error:
+            self.status.set(str(error))
+            return
+        game = self.supply_game()
+        if game and (amount == self.config.fuel_amount or self.commit(fuel_amount=amount)):
+            self.queue_supplies(game, fuel_command(amount))
+
+    def queue_supplies(self, game, command):
+        self.queue_cheat("refill", game, replace(self.config, entries=[entry(command, ADJUST)]), from_panel=True)
+
+    def request_equipment(self):
+        game = self.supply_game()
+        if not game:
+            return
+        window, form = self.dialog("指定装备补充")
+        progress = ttk.Label(form, text="正在读取本局启用模组的装备和中文名称…")
+        progress.grid(row=0, column=0, columnspan=2, sticky="w")
+        inventory = self.inventory
+
+        def load_catalog():
+            try:
+                models = supply_catalog(Path(inventory["game"]), game_data(game, inventory))
+                self.events.put(("equipment_catalog", (window, form, progress, game, models, "")))
+            except (OSError, ValueError, TypeError) as error:
+                self.events.put(("equipment_catalog", (window, form, progress, game, (), str(error))))
+
+        threading.Thread(target=load_catalog, daemon=True, name="HOI4 equipment catalog").start()
+
+    def show_equipment(self, window, form, progress, game, models, error):
+        if not window.winfo_exists():
+            return
+        if not models:
+            progress.configure(text=error or "未读取到可选装备型号。", wraplength=self.px(540))
+            ttk.Button(form, text="关闭", command=window.destroy).grid(row=1, column=1, sticky="e", pady=(10, 0))
+            return
+        progress.configure(text="搜索中文名称或型号 ID，选中装备后填写补充数量。")
+        search = tk.StringVar()
+        amount = tk.StringVar(value="1000")
+        field = ttk.Entry(form, textvariable=search)
+        field.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 8))
+        table = ttk.Treeview(form, show="headings", columns=("name", "model", "year"), selectmode="browse", height=10)
+        for key, title, width in (("name", "中文型号", 205), ("model", "型号 ID", 245), ("year", "年代", 62)):
+            table.heading(key, text=title)
+            table.column(key, width=self.px(width), anchor="center" if key == "year" else "w")
+        table.grid(row=2, column=0, columnspan=2, sticky="ew")
+        bar = ttk.Scrollbar(form, orient="vertical", command=table.yview)
+        bar.grid(row=2, column=2, sticky="ns")
+        table.configure(yscrollcommand=bar.set)
+        ttk.Label(form, text="补充数量").grid(row=3, column=0, sticky="w", pady=(8, 0))
+        ttk.Entry(form, textvariable=amount).grid(row=3, column=1, sticky="ew", pady=(8, 0))
+        choices = {model.model: model for model in models}
+
+        def filter_models(*_):
+            old = table.selection()
+            table.delete(*table.get_children())
+            for model in models:
+                if model.matches(search.get()):
+                    table.insert("", "end", iid=model.model, values=(model.label, model.model, model.year or "—"))
+            if old and table.exists(old[0]):
+                table.selection_set(old[0])
+                table.see(old[0])
+
+        def submit():
+            try:
+                selection = table.selection()
+                if not selection:
+                    raise ValueError("请先选中一种装备型号。")
+                command = equipment_command(choices[selection[0]], amount.get())
+            except ValueError as failure:
+                messagebox.showerror("补充装备", str(failure), parent=window)
+                return
+            if self.busy or self.cheat_pending or self.faction_pending or self.force_pending or not game.valid():
+                self.status.set("游戏会话已变更，或有操作正在执行。")
+                window.destroy()
+                return
+            window.destroy()
+            self.queue_supplies(game, command)
+
+        search.trace_add("write", filter_models)
+        filter_models()
+        self.dialog_actions(window, form, 4, submit, label="补充所选装备")
+        field.focus_set()
 
     def request_force(self, service):
         if self.busy or self.cheat_pending or self.faction_pending or self.force_pending:
@@ -944,6 +1056,8 @@ class App:
                 elif kind == "idle":
                     self.busy = False
                     self.status.set(data)
+                elif kind == "equipment_catalog":
+                    self.show_equipment(*data)
                 elif kind == "faction_result":
                     self.busy = False
                     panel, current, status, aliases = data

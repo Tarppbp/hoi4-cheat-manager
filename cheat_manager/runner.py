@@ -5,6 +5,7 @@ from collections import Counter
 
 from .console import confirmed_focus, leader_selected, result_label
 from .model import ONCE, ADJUST, SWITCH, TARGET, NATIVE_SWITCHES, SPECS, execution_plan, focus_keys
+from .supply import SupplySession
 
 
 def run(console, entries, action, managed, commands, log):
@@ -46,6 +47,17 @@ def run(console, entries, action, managed, commands, log):
                 continue
             if item.canonical == "ale" and not research_verified:
                 report(item.command, "已跳过", "所选科技未确认完成，跳过装备补给。")
+                continue
+            if item.canonical in {"fuel", "ae"}:
+                flush()
+                if not console.profile:
+                    report(item.command, "已跳过", "无法确认游戏用户目录。")
+                    continue
+                try:
+                    status, detail = SupplySession(console, console.profile).resupply(item.params, item.canonical == "fuel")
+                except (OSError, ValueError) as error:
+                    status, detail = "已跳过", str(error)
+                report(item.command, status, detail)
                 continue
             pending.append(item.command)
         elif item.kind == SWITCH:

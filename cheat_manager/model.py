@@ -15,6 +15,8 @@ ACTIONS = {"all": "执行所选", "off": "关闭持续作弊", "refill": "补充
 DEFAULT_KEYS = dict(zip(ACTIONS, ("F8", "F9", "F10", "F11", "F7", "F6")))
 UI_SCALES = (100, 125, 150)
 DEFAULT_SCALE = 125
+DEFAULT_FUEL = 100_000
+MAX_SUPPLY_AMOUNT = 999_999_999
 FOCUS = ("Focus.AutoComplete", "Focus.NoChecks", "Focus.IgnorePrerequisites")
 BOOLEAN_VARS = {key.casefold(): key for key in (*FOCUS, "Agency.AutoComplete", "Agency.InstantSlotUnlock",
                  "Decision.NoChecks", "IntelNetwork.Instant", "Operation.Instant")}
@@ -51,7 +53,11 @@ PRESETS = (
     Spec("xp 9999", ADJUST, "增加陆海空军经验", "仍受游戏上限约束"),
     Spec("sp_research_all", ONCE, "解锁特别项目", "不可用 F9 撤销，可能创建科学家", ("sp_ra",)),
 )
-SPECS = {alias: spec for spec in PRESETS for alias in (spec.name.split()[0], *spec.aliases)}
+SUPPLY_PRESETS = (
+    Spec(f"fuel {DEFAULT_FUEL}", ADJUST, "补充燃油", "受燃油库容量限制", ("army_juice",)),
+    Spec("ae", ADJUST, "补充指定装备", "累计生效，填写数量和装备型号 ID", ("add_equipment",)),
+)
+SPECS = {alias: spec for spec in (*PRESETS, *SUPPLY_PRESETS) for alias in (spec.name.split()[0], *spec.aliases)}
 SPECS.update({name: Spec(display, SWITCH, "布尔开关", "已发生的效果不会撤销",
                          ("fa",) if display == FOCUS[0] else ())
               for name, display in BOOLEAN_VARS.items()})
@@ -134,6 +140,13 @@ def entry(command, kind, checked=True):
     return Entry(" ".join(command.split()), actual_kind, checked)
 
 
+def supply_quantity(value):
+    value = str(value).strip()
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", value):
+        raise ValueError(f"数量须为 1 到 {MAX_SUPPLY_AMOUNT:,} 的整数。")
+    return int(value)
+
+
 @dataclass
 class Config:
     entries: list[Entry]
@@ -143,6 +156,7 @@ class Config:
     profile: str = DEFAULT_PROFILE
     profiles: dict[str, list[Entry]] = field(default_factory=dict)
     ui_scale: int = DEFAULT_SCALE
+    fuel_amount: int = DEFAULT_FUEL
 
     @property
     def profile_names(self):
@@ -225,7 +239,11 @@ def load_config(path):
     scale = data.get("ui_scale", DEFAULT_SCALE)
     if type(scale) is not int or scale not in UI_SCALES:
         scale = DEFAULT_SCALE
-    return Config(loaded, hotkeys, data["console_key"], data["dark"], active, stored, scale)
+    try:
+        fuel = supply_quantity(data.get("fuel_amount", DEFAULT_FUEL))
+    except ValueError:
+        fuel = DEFAULT_FUEL
+    return Config(loaded, hotkeys, data["console_key"], data["dark"], active, stored, scale, fuel)
 
 
 def atomic_json(path, data):

@@ -108,23 +108,25 @@ def model_family(service, key, item):
     return None
 
 
+def definition_blocks(env, ids, directory, key):
+    for _, path in effective_files(env, ids, directory):
+        for entry in group(load(path), key).entries:
+            if identity(entry.key) and isinstance(entry.value, Block):
+                yield entry.key, entry.value
+
+
 def equipment_catalog(game, profile, service):
     env, ids = active_layers(game, profile)
 
-    def blocks(directory, key):
-        for _, path in effective_files(env, ids, directory):
-            for entry in group(load(path), key).entries:
-                if identity(entry.key) and isinstance(entry.value, Block):
-                    yield entry.key, entry.value
-
     unlocks = defaultdict(set)
-    for tech, definition in blocks("common/technologies", "technologies"):
+    for tech, definition in definition_blocks(env, ids, "common/technologies", "technologies"):
         for field in ("enable_equipments", "enable_equipment_modules"):
             for model in group(definition, field).atoms:
                 if identity(model):
                     unlocks[model].add(tech)
-    definitions = dict(blocks("common/units/equipment", "equipments"))
-    modules = dict(blocks("common/units/equipment/modules", "equipment_modules")) if service == "navy" else {}
+    definitions = dict(definition_blocks(env, ids, "common/units/equipment", "equipments"))
+    modules = (dict(definition_blocks(env, ids, "common/units/equipment/modules", "equipment_modules"))
+               if service == "navy" else {})
     candidates = []
     for key, item in definitions.items():
         family = model_family(service, key, item)

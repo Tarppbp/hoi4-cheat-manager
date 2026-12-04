@@ -1,0 +1,135 @@
+"""Resolve the current playset's equipment models and build supply commands."""
+
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+import re
+import unicodedata
+
+from worldgen.catalog import effective_files
+
+from .factions import scope
+from .forces import LAND, ForceSession, active_layers, definition_blocks, identity, measure_stock
+from .model import supply_quantity
+
+
+LOC = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*):\d*\s+"((?:[^"\\]|\\.)*)"', re.M)
+CHINESE = re.compile(r"[\u3400-\u9fff]")
+
+
+@dataclass(frozen=True)
+class EquipmentModel:
+    model: str
+    label: str
+    family: str
+    year: int
+    aliases: tuple[str, ...]
+
+    def matches(self, query):
+        search = unicodedata.normalize("NFKC", query).casefold().split()
+        fields = unicodedata.normalize("NFKC", " ".join(
+            (self.label, self.family, self.model, str(self.year or ""), *self.aliases)
+        )).casefold()
+        return all(word in fields for word in search)
+
+
+def localized_equipment(env, ids, keys):
+    roots = [Path(env["game"]).resolve(), *(env["mods"][key]["path"] for key in ids)]
+    values, aliases = {}, {}
+    files = effective_files(env, ids, "localisation", "*l_simp_chinese.yml")
+
+    def order(item):
+        name, path = item
+        layer = max(index for index, root in enumerate(roots) if path.is_relative_to(root))
+        return ("replace" in Path(name).parts, layer, name.casefold())
+
+    for _, path in sorted(files, key=order):
+        for match in LOC.finditer(path.read_text(encoding="utf-8-sig", errors="replace")):
+            key, value = match.groups()
+            value = re.sub(r"§.", "", value).strip()
+            if not CHINESE.search(value):
+                continue
+            if key in keys:
+                values[key] = value
+                aliases.setdefault(key, set()).add(value)
+            elif len(key) > 4 and key[:3].isupper() and key[3] == "_" and key[4:] in keys:
+                aliases.setdefault(key[4:], set()).add(value)
+    return values, aliases
+
+
+def supply_catalog(game, profile):
+    env, ids = active_layers(game, profile)
+    definitions = dict(definition_blocks(env, ids, "common/units/equipment", "equipments"))
+    labels, aliases = localized_equipment(env, ids, set(definitions))
+    models = []
+    for model, item in definitions.items():
+        if item.get("is_archetype") == "yes" or item.get("is_buildable") == "no":
+            continue
+        family = item.get("archetype", model)
+        family_label = labels.get(family) or LAND.get(family, "")
+        label = labels.get(model) or family_label or model
+        year = item.get("year", "0")
+        names = set(aliases.get(model, ())) | set(aliases.get(family, ()))
+        if family in LAND:
+            names.add(LAND[family])
+        models.append(EquipmentModel(model, label, family_label, int(year) if str(year).isascii() and str(year).isdigit() else 0,
+                                     tuple(sorted(names - {label, family_label}))))
+    return tuple(sorted(models, key=lambda item: (item.family or item.label, item.year, item.label, item.model)))
+
+
+def fuel_command(value):
+    return f"fuel {supply_quantity(value)}"
+
+
+def equipment_command(item, value):
+    if not identity(item.model):
+        raise ValueError("装备型号无法传给游戏。")
+    return f"ae {supply_quantity(value)} {item.model}"
+
+
+class SupplySession(ForceSession):
+    def stock(self, country, model=""):
+        def statements(emit):
+            if model:
+                query = measure_stock(model) + " " + emit("V_[?hcm_force_stock|0]")
+            else:
+                query = emit("V_[?fuel_k|3]") + " " + emit("M_[?max_fuel_k|3]")
+            return [scope(country, "if = { limit = { is_ai = no is_ironman = no } " + query + " }")]
+
+        replies = self.call(statements)
+        metrics = {}
+        for reply in replies:
+            name, _, field = reply.partition(" ")
+            if name in {"V", "M"} and re.fullmatch(r"-?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,3})?", field):
+                if name in metrics:
+                    raise RuntimeError("游戏返回重复库存数值。")
+                metrics[name] = Decimal(field.replace(",", "")) * (1 if model else 1000)
+        if set(metrics) != ({"V"} if model else {"V", "M"}) or (not model and metrics["M"] <= 0):
+            raise RuntimeError("未读取到库存。请确认已进入本地非铁人存档，并让游戏保持暂停。")
+        return metrics["V"], metrics.get("M")
+
+    def resupply(self, params, fuel):
+        if fuel:
+            amount, model = supply_quantity(params), ""
+            command = fuel_command(amount)
+        else:
+            amount_text, _, model = params.partition(" ")
+            amount = supply_quantity(amount_text)
+            if not identity(model):
+                raise ValueError("指定装备需要填写数量和一个型号 ID。")
+            command = f"ae {amount} {model}"
+        country = self.player()
+        before, maximum = self.stock(country, model)
+        caption = f"{country} · {model or '燃油'}"
+        if maximum is not None and before >= maximum:
+            return "已跳过", f"{caption}已满（{before:,.0f}），无需补充。"
+        self.console.submit(command)
+        try:
+            after, _ = self.stock(country, model)
+        except (OSError, RuntimeError, ValueError) as error:
+            return "已发送待核验", f"已发送一次，回读失败。{error}"
+        change = after - before
+        note = f"{caption} {before:,.0f} → {after:,.0f}"
+        if change == amount or maximum is not None and change > 0 and after == maximum:
+            return "已确认", f"{note}（增加 {change:,.0f}）。"
+        return "已发送待核验", f"{note}。请在游戏核对实收数量与型号。"

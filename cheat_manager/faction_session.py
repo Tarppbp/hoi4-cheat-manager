@@ -10,6 +10,7 @@ import time
 
 from worldgen.pdx import load
 
+from .country_editing import checked_edit, editing_effect, verify_country, write_name_mod
 from .factions import decode_record, parse_snapshot, plan, snapshot_effect
 from .model import DATA
 
@@ -45,11 +46,13 @@ def companion_enabled(root):
 
 
 class FactionSession:
-    def __init__(self, console, data):
+    def __init__(self, console, data, ideologies=(), autonomy_levels=()):
         self.console = console
         self.data = data
         self.log = data / "logs/game.log"
         self.transport = None
+        self.ideologies = ideologies
+        self.autonomy_levels = autonomy_levels
 
     def receive(self, commands, token, terminal, transport, timeout):
         # Each request records the current file position before any console input.
@@ -112,7 +115,8 @@ class FactionSession:
         if self.transport is None:
             self.handshake()
         token = secrets.token_hex(8)
-        reply = self.receive(["eval_effect " + snapshot_effect(token)], token, "END", self.transport, 6)
+        reply = self.receive(["eval_effect " + snapshot_effect(token, self.ideologies, self.autonomy_levels)],
+                             token, "END", self.transport, 8)
         if reply is None:
             raise RuntimeError("原生控制台未返回完整阵营快照。")
         current = parse_snapshot(reply)
@@ -142,6 +146,44 @@ class FactionSession:
         if errors:
             return after, "游戏已回读，出现需要核对的差异：" + "。".join(errors)
         return after, "游戏已确认：" + current.description.splitlines()[0]
+
+    def apply_country(self, edit, started_at):
+        before = self.snapshot()
+        actual = before.countries.get(edit.before.tag)
+        try:
+            checked_edit(edit, actual, self.ideologies)
+        except ValueError as error:
+            return before, str(error)
+        key, pending = "", ""
+        if edit.display_name and edit.display_name != actual.name:
+            asset = write_name_mod(self.data, actual.tag, edit.display_name, self.ideologies)
+            if asset.enabled and started_at and asset.path.stat().st_mtime < started_at:
+                key = asset.key
+            elif asset.enabled and self.refresh_country_name(asset.key, edit.display_name):
+                key = asset.key
+            else:
+                pending = ("自定义名已写入本地国名 Mod。请启用「HOI4 Cheat Manager Country Names」"
+                           "并重启游戏，再打开同一存档，在编辑国家时重新应用同一国名。")
+        token = secrets.token_hex(8)
+        command = editing_effect(edit, actual, key, f"log = HFM_{token}_CHANGED", f"log = HFM_{token}_REJECTED")
+        if not command:
+            return before, pending or "已是所需状态。"
+        output = self.receive([f"eval_effect {command} log = HFM_{token}_DONE"], token, "DONE", self.transport, 8)
+        if output is None:
+            return None, "未收到修改回执，请刷新核对实际结果。"
+        if "CHANGED" not in output or "REJECTED" in output:
+            return self.snapshot(), "目标条件已变化，本次未应用。"
+        after = self.snapshot()
+        status = verify_country(edit, actual, after.countries.get(actual.tag), bool(key))
+        return after, " · ".join(part for part in (status, pending) if part)
+
+    def refresh_country_name(self, key, expected):
+        token = secrets.token_hex(8)
+        self.console.submit(f"update_loc {key}")
+        lookup = f"eval_effect log = HFM_{token}_N_${key}$ log = HFM_{token}_DONE"
+        reply = self.receive([lookup], token, "DONE", self.transport, 3)
+        return reply is not None and any(line.removeprefix("N ").replace("\u00a0", " ") == expected
+                                         for line in reply if line.startswith("N "))
 
 
 def chinese_aliases(game, profile):

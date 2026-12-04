@@ -215,8 +215,15 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(new_lines(before, ["unrelated screen"]), [])
 
     def test_version_ocr_and_game_mode_block(self):
-        from cheat_manager.console import version_seen
+        from cheat_manager.console import latest_version, version_seen
         self.assertTrue(version_seen(["operation postern vl .20.1 0"], "1.20.1.0"))
+        self.assertTrue(version_seen(["current version is: operation postern vl .20.1 .o.ofd1"], "1.20.1.0"))
+        self.assertFalse(version_seen(["current version is: operation postern vl .20.2 .o.ofd1"], "1.20.1.0"))
+        repeated = ["unknown command", "• version", "current version is: operation postern vl .20.1 .o.ofd1",
+                    "build timestamp: nov 25 2026"]
+        self.assertTrue(latest_version(repeated, "1.20.1.0"))
+        self.assertFalse(latest_version(repeated + ["unknown command"], "1.20.1.0"))
+        self.assertFalse(latest_version(repeated + ["console not available in ironman mode"], "1.20.1.0"))
         self.assertFalse(version_seen(["operation postern v1.20.2.0"], "1.20.1.0"))
         self.assertFalse(version_seen(["console not available in multiplayer or ironman mode.", "v1.20.1.0"],
                                       "1.20.1.0"))
@@ -241,6 +248,16 @@ class ConsoleTest(unittest.TestCase):
             self.assertEqual(listener.keyboard(0, 0x101, c.addressof(event)), 1)
             listener.dispatch.assert_called_once_with("all", game, listener.interrupt)
 
+    def test_console_toggle_and_submit_include_physical_scan_codes(self):
+        from cheat_manager.win32 import GameInput
+        keyboard = GameInput(Mock(), lambda: False)
+        keyboard.send = Mock()
+        for vk, scan in [(0xC0, 0x29), (0x0D, 0x1C)]:
+            keyboard.tap(vk)
+            events = keyboard.send.call_args.args[0]
+            self.assertEqual([(event.value.keyboard.scan, event.value.keyboard.flags) for event in events],
+                             [(scan, 8), (scan, 10)])
+
     def test_window_hotkey_is_independent_of_arming_cheats(self):
         from cheat_manager.win32 import HotkeyListener, KeyEvent
         listener = HotkeyListener.__new__(HotkeyListener)
@@ -259,3 +276,22 @@ class ConsoleTest(unittest.TestCase):
             self.assertEqual(listener.keyboard(0, 0x100, c.addressof(window_key)), 1)
             self.assertEqual(listener.keyboard(0, 0x101, c.addressof(window_key)), 1)
             listener.dispatch.assert_called_once_with("show", game, listener.interrupt)
+
+    def test_manager_hotkey_does_not_interrupt_running_job(self):
+        from cheat_manager.win32 import HotkeyListener, KeyEvent, MouseEvent
+        listener = HotkeyListener.__new__(HotkeyListener)
+        listener.armed, listener.interrupt, listener.consumed = False, 8, {}
+        listener.execution_pending = True
+        listener.bindings, listener.allowed = {(0, 0x75): "show"}, frozenset()
+        listener.dispatch = Mock()
+        window_key = KeyEvent(0x75, 0, 0, 0, 0)
+        pointer = MouseEvent()
+        with patch("cheat_manager.win32.modifiers", return_value=0), patch(
+            "cheat_manager.win32.next_hook", return_value=0
+        ), patch("cheat_manager.win32.get_game", return_value=Mock()):
+            self.assertEqual(listener.keyboard(0, 0x100, c.addressof(window_key)), 1)
+            self.assertEqual(listener.keyboard(0, 0x101, c.addressof(window_key)), 1)
+            self.assertEqual(listener.cancellation(8), "")
+            listener.dispatch.assert_not_called()
+            listener.mouse(0, 0x201, c.addressof(pointer))
+        self.assertIn("鼠标左键", listener.cancellation(8))

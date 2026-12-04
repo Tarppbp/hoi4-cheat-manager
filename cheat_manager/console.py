@@ -181,9 +181,10 @@ class Console:
             def can_read(lines):
                 return version_seen(lines, self.version)
 
-            if not self.request("version", can_read, timeout=1.2):
-                self.input.physical = True
-                if not self.request("version", can_read):
+            self.input.physical = True
+            if not self.request("version", can_read, timeout=1.5) and not latest_version(self.read(), self.version):
+                self.input.physical = False
+                if not self.request("version", can_read) and not latest_version(self.read(), self.version):
                     raise RuntimeError("无法从游戏控制台确认当前版本和本地会话。")
         except BaseException:
             self.__exit__()
@@ -292,10 +293,22 @@ def version_seen(lines, version):
     for line in lines:
         if version in line.replace(" ", ""):
             return True
-        # Windows OCR frequently reads the leading digit in a game build as lowercase l.
-        match = re.search(r"\bv(?:ersion\s*[:=]?)?\s*([0-9l. ]{6,})", line)
-        if match and re.sub(r"[. ]", "", match[1]).replace("l", "1").startswith(expected):
+        # On the game's small console font Windows OCR can read 1 as l and 0 as o.
+        match = re.search(r"\bv(?:ersion\s*[:=]?)?\s*([0-9lo. ]{6,})", line)
+        if match and re.sub(r"[. ]", "", match[1]).replace("l", "1").replace("o", "0").startswith(expected):
             return True
+    return False
+
+
+def latest_version(lines, version):
+    """Repeated queries can leave identical version output in the visible history."""
+    if any("console not available" in line for line in lines):
+        return False
+    for line in reversed(lines):
+        if "unknown command" in line or "invalid argument" in line:
+            return False
+        if "current version is" in line:
+            return version_seen([line], version)
     return False
 
 

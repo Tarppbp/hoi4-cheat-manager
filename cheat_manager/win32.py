@@ -32,6 +32,7 @@ enum_modules = bind(K, "K32EnumProcessModules", w.BOOL, w.HANDLE, c.POINTER(w.HM
 read_memory = bind(K, "ReadProcessMemory", w.BOOL, w.HANDLE, c.c_void_p, c.c_void_p, c.c_size_t,
                    c.POINTER(c.c_size_t))
 image_name = bind(K, "QueryFullProcessImageNameW", w.BOOL, w.HANDLE, w.DWORD, w.LPWSTR, c.POINTER(w.DWORD))
+process_times = bind(K, "GetProcessTimes", w.BOOL, w.HANDLE, *(c.POINTER(w.FILETIME),) * 4)
 client_rect = bind(U, "GetClientRect", w.BOOL, w.HWND, c.POINTER(w.RECT))
 to_screen = bind(U, "ClientToScreen", w.BOOL, w.HWND, c.POINTER(w.POINT))
 key_state = bind(U, "GetAsyncKeyState", w.SHORT, c.c_int)
@@ -47,6 +48,12 @@ ENUM_CALLBACK = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
 enum_windows = bind(U, "EnumWindows", w.BOOL, ENUM_CALLBACK, w.LPARAM)
 is_visible = bind(U, "IsWindowVisible", w.BOOL, w.HWND)
 get_window = bind(U, "GetWindow", w.HWND, w.HWND, w.UINT)
+root_window = bind(U, "GetAncestor", w.HWND, w.HWND, w.UINT)
+get_style = bind(U, "GetWindowLongW", w.LONG, w.HWND, c.c_int)
+set_style = bind(U, "SetWindowLongW", w.LONG, w.HWND, c.c_int, w.LONG)
+layer_alpha = bind(U, "SetLayeredWindowAttributes", w.BOOL, w.HWND, w.DWORD, w.BYTE, w.DWORD)
+position_window = bind(U, "SetWindowPos", w.BOOL, w.HWND, w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.UINT)
+exclude_capture = bind(U, "SetWindowDisplayAffinity", w.BOOL, w.HWND, w.DWORD)
 
 
 class MouseInput(c.Structure):
@@ -77,6 +84,10 @@ class MouseEvent(c.Structure):
 send_input = bind(U, "SendInput", w.UINT, w.UINT, c.POINTER(Input), c.c_int)
 MOD_KEYS = (0x11, 0x12, 0x10, 0x5B)
 MOD_EVENTS = frozenset((*MOD_KEYS, 0x5C, *range(0xA0, 0xA6)))
+MOUSE_ACTIVITY = {0x201: "鼠标左键", 0x204: "鼠标右键", 0x207: "鼠标中键",
+                  0x20B: "鼠标侧键", 0x20A: "鼠标滚轮", 0x20E: "鼠标横向滚动"}
+# HOI4 uses the physical console and return keys even when text input uses Unicode.
+CONSOLE_SCAN_CODES = {0xC0: 0x29, 0x0D: 0x1C, 0x32: 0x03, 0x33: 0x04}
 
 # Steam 26921304, Windows x64. Each RVA is the single boolean read and flipped
 # by its native console handler. A different executable gets no native-state
@@ -183,16 +194,34 @@ class GameWindow:
             show_window(self.hwnd, 9)
         return bool(set_foreground(self.hwnd))
 
+    def started_at(self):
+        handle = open_process(0x1000, False, self.pid) if self.valid() else None
+        if not handle:
+            return None
+        try:
+            values = [w.FILETIME() for _ in range(4)]
+            if process_times(handle, *(c.byref(value) for value in values)):
+                born = (values[0].dwHighDateTime << 32) | values[0].dwLowDateTime
+                return (born - 116444736000000000) / 10000000
+        finally:
+            close_handle(handle)
+        return None
+
+    def client_bounds(self):
+        rect = w.RECT()
+        origin = w.POINT()
+        if client_rect(self.hwnd, c.byref(rect)) and to_screen(self.hwnd, c.byref(origin)):
+            return origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom
+        return None
+
     def capture(self):
         from PIL import ImageGrab
 
-        rect = w.RECT()
-        origin = w.POINT()
-        if not self.active() or not client_rect(self.hwnd, c.byref(rect)) or not to_screen(self.hwnd, c.byref(origin)):
+        bounds = self.client_bounds()
+        if not self.active() or bounds is None:
             raise Interrupted("游戏窗口已失去焦点。")
-        if rect.right < 400 or rect.bottom < 300:
+        if bounds[2] - bounds[0] < 400 or bounds[3] - bounds[1] < 300:
             raise Interrupted("游戏窗口尺寸太小，无法辨认控制台。")
-        bounds = (origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom)
         image = ImageGrab.grab(bbox=bounds, all_screens=True)
         if not self.active():
             raise Interrupted("截图时游戏窗口失去焦点。")
@@ -249,8 +278,9 @@ class GameInput:
     def guard(self):
         if not self.window.active():
             raise Interrupted("执行中断：游戏失去了前台焦点。")
-        if self.cancelled():
-            raise Interrupted("执行中断：检测到新的键鼠输入，或已取消执行。")
+        reason = self.cancelled()
+        if reason:
+            raise Interrupted(f"执行中断：{reason}" if isinstance(reason, str) else "执行中断：检测到新输入或执行已取消。")
 
     def send(self, events):
         self.guard()
@@ -262,7 +292,9 @@ class GameInput:
 
     def tap(self, vk, modifier_mask=0):
         keys = [key for index, key in enumerate(MOD_KEYS) if modifier_mask & (1 << index)]
-        self.send([*(stroke(key) for key in keys), stroke(vk), stroke(vk, flags=2),
+        scan = CONSOLE_SCAN_CODES.get(vk)
+        press = [stroke(scan=scan, flags=8), stroke(scan=scan, flags=10)] if scan else [stroke(vk), stroke(vk, flags=2)]
+        self.send([*(stroke(key) for key in keys), *press,
                    *(stroke(key, flags=2) for key in reversed(keys))])
 
     def text(self, value):
@@ -286,6 +318,9 @@ class GameInput:
 
 
 class HotkeyListener:
+    execution_pending = False
+    interrupt_reason = "检测到新的键鼠输入。"
+
     def __init__(self, dispatch):
         self.dispatch = dispatch
         self.bindings = {}
@@ -298,6 +333,13 @@ class HotkeyListener:
         self.thread.start()
         self.ready.wait(3)
 
+    def interrupt_for(self, reason):
+        self.interrupt_reason = reason
+        self.interrupt += 1
+
+    def cancellation(self, serial):
+        return self.interrupt_reason if serial != self.interrupt else ""
+
     def keyboard(self, code, message, address):
         if code >= 0:
             event = c.cast(address, c.POINTER(KeyEvent)).contents
@@ -306,25 +348,30 @@ class HotkeyListener:
                 if message in (0x101, 0x105) and key in self.consumed:
                     action, game, serial = self.consumed.pop(key)
                     if game.active():
-                        if (self.armed or action == "show") and serial == self.interrupt:
+                        if action and (self.armed or action == "show") and serial == self.interrupt:
                             self.dispatch(action, game, serial)
                         return 1
                 if message in (0x100, 0x104):
                     if key in self.consumed:
                         return 1
-                    if key not in MOD_EVENTS:
-                        self.interrupt += 1
                     action = self.bindings.get((modifiers(), key))
-                    if action and (self.armed or action == "show") and (game := get_game(self.allowed)):
+                    game = get_game(self.allowed) if action and (self.armed or action == "show") else None
+                    if game and self.execution_pending:
+                        # A repeated manager hotkey should neither reopen the UI nor cancel the running job.
+                        self.consumed[key] = (None, game, self.interrupt)
+                        return 1
+                    if key not in MOD_EVENTS:
+                        self.interrupt_for("检测到新的键盘输入。")
+                    if game:
                         self.consumed[key] = (action, game, self.interrupt)
                         return 1
         return next_hook(None, code, message, address)
 
     def mouse(self, code, message, address):
-        if code >= 0 and message in (0x201, 0x204, 0x207, 0x20B, 0x20A, 0x20E):
+        if code >= 0 and message in MOUSE_ACTIVITY:
             event = c.cast(address, c.POINTER(MouseEvent)).contents
             if not event.flags & 1:
-                self.interrupt += 1
+                self.interrupt_for(f"检测到{MOUSE_ACTIVITY[message]}操作。")
         return next_hook(None, code, message, address)
 
     def run(self):
@@ -346,7 +393,7 @@ class HotkeyListener:
 
     def close(self):
         self.armed = False
-        self.interrupt += 1
+        self.interrupt_for("管理器正在关闭。")
         if self.ready.is_set():
             post_message(self.thread_id, 0x0012, 0, 0)
 

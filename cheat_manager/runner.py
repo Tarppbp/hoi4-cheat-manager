@@ -8,7 +8,7 @@ from .model import ONCE, ADJUST, SWITCH, TARGET, NATIVE_SWITCHES, SPECS, executi
 from .supply import SupplySession
 
 
-def run(console, entries, action, managed, commands, log):
+def run(console, entries, action, managed, commands, log, progress=None):
     pending = []
     seen_focus = set()
     research_verified = True
@@ -27,7 +27,10 @@ def run(console, entries, action, managed, commands, log):
             results["已发送待核验"] += len(pending) - failed
             pending.clear()
 
-    for item in execution_plan(entries, action, managed):
+    plan = execution_plan(entries, action, managed)
+    for index, item in enumerate(plan):
+        if progress:
+            progress(f"正在处理 {item.command}", index - len(pending), len(plan))
         if item.kind in (ONCE, ADJUST):
             registration = commands.get(item.code)
             if not registration:
@@ -92,6 +95,8 @@ def run(console, entries, action, managed, commands, log):
             flush()
             targeted(console, item, report)
     flush()
+    if progress:
+        progress("正在关闭控制台并整理结果…", len(plan), len(plan))
     summary = " · ".join(f"{status} {count}" for status, count in results.items() if count)
     if map_ready:
         return "鼠标传送已开启，可在地图点目的地" + (f" · {summary}" if summary else "")

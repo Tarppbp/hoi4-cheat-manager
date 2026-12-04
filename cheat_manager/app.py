@@ -11,12 +11,15 @@ from tkinter import font, messagebox, simpledialog, ttk
 
 from .audit import save_audit
 from .console import Console, OCR
+from .country_editing import CountryEdit, catalog as country_catalog
 from .faction_session import FactionSession, chinese_aliases, game_data
 from .faction_ui import FactionPanel
 from .forces import LABELS as FORCE_LABELS, ForceSession, equipment_catalog
+from .i18n import LANGUAGES, translate
 from .model import (ACTIONS, ADJUST, CONSOLE_KEYS, DATA, DEFAULT_PROFILE, KINDS, ONCE, PRESETS, SPECS, SUPPLY_PRESETS, SWITCH,
                     TARGET, UI_SCALES, defaults, entry, execution_plan, filtered_entries, load_config, save_config,
                     supply_quantity, validate_hotkeys)
+from .progress_ui import ExecutionOverlay
 from .runner import run
 from .supply import equipment_command, fuel_command, supply_catalog
 from .win32 import (FocusHandoff, GameInput, HotkeyListener, Interrupted, NativeSwitches, controls_released, enable_dpi,
@@ -47,13 +50,25 @@ PARAMETERS = {
 }
 
 
+class DisplayText(tk.StringVar):
+    def __init__(self, app, value=""):
+        self.app = app
+        self.raw = value
+        super().__init__(master=app.root, value=app.tr(value))
+
+    def set(self, value):
+        self.raw = value
+        super().set(self.app.tr(value))
+
+
 class App:
-    def __init__(self, root):
+    def __init__(self, root, background=False):
         self.root = root
         root.title("HOI4 Cheat Manager | 作弊管理器")
         root.geometry(f"{min(1360, root.winfo_screenwidth() - 48)}x{min(880, root.winfo_screenheight() - 100)}")
         root.minsize(min(960, root.winfo_screenwidth() - 40), min(660, root.winfo_screenheight() - 90))
-        root.state("zoomed")
+        if not background:
+            root.state("zoomed")
         self.path = DATA / "presets.json"
         self.events = queue.Queue()
         self.busy = False
@@ -79,24 +94,31 @@ class App:
             self.notes.append(f"配置读取失败，文件已保留。修改配置后会保存当前预设。{error}")
         self.listener = HotkeyListener(lambda *event: self.events.put(("dispatch", event)))
         self.listener.bindings = {binding: name for name, binding in validate_hotkeys(self.config.hotkeys).items()}
-        self.armed_status = tk.StringVar(value="已停用")
-        self.status = tk.StringVar(value="正在读取 Steam 安装信息。")
-        self.details = tk.StringVar(value="")
+        self.armed_status = DisplayText(self, "已停用")
+        self.status = DisplayText(self, "正在读取 Steam 安装信息。")
+        self.details = DisplayText(self)
         self.selected_command = tk.StringVar()
-        self.selected_label = tk.StringVar()
-        self.selected_meta = tk.StringVar()
-        self.mode_text = tk.StringVar()
+        self.selected_label = DisplayText(self)
+        self.selected_meta = DisplayText(self)
+        self.mode_text = DisplayText(self)
         self.log_visible = False
         self.search = tk.StringVar()
         self.kind_filter = tk.StringVar(value=ALL_KINDS)
         self.checked_filter = tk.BooleanVar(value=False)
         self.profile_name = tk.StringVar(value=self.config.profile)
         self.fuel_amount = tk.StringVar(value=str(self.config.fuel_amount))
+        self.overlay = ExecutionOverlay(self)
         self.build()
         self.search.trace_add("write", lambda *_: self.refresh())
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.after(45, self.poll)
         threading.Thread(target=self.audit, daemon=True, name="Game inventory").start()
+
+    def tr(self, message):
+        return translate(message, self.config.language)
+
+    def display_text(self, message=""):
+        return DisplayText(self, message)
 
     def px(self, value):
         return round(value * self.config.ui_scale / 100)
@@ -120,20 +142,24 @@ class App:
         style.configure("CardMuted.TLabel", background=p["card"], foreground=p["muted"], font=self.face(18))
         style.configure("Warning.TLabel", background=p["card"], foreground=p["warning"])
         style.configure("TButton", background=p["input"], foreground=p["ink"], bordercolor=p["line"],
-                        lightcolor=p["input"], darkcolor=p["input"], focuscolor=p["accent"], padding=(11, 6))
+                        lightcolor=p["input"], darkcolor=p["input"], focuscolor=p["accent"], padding=(10, 4))
         style.map("TButton", background=[("disabled", p["bg"]), ("active", p["select"])],
                   foreground=[("disabled", p["muted"])])
         style.configure("Accent.TButton", background=p["accent"], foreground=p["accent_ink"], bordercolor=p["accent"],
                         lightcolor=p["accent"], darkcolor=p["accent"], focuscolor=p["accent_ink"])
         style.map("Accent.TButton", background=[("pressed", p["select"]), ("active", p["accent"])],
                   foreground=[("pressed", p["ink"]), ("!disabled", p["accent_ink"])])
-        style.configure("Action.TButton", font=self.face(22, "bold"), padding=(8, 12))
-        style.configure("Action.Accent.TButton", font=self.face(22, "bold"), padding=(8, 12))
+        style.configure("Action.TButton", font=self.face(22, "bold"), padding=(8, 8))
+        style.configure("Action.Accent.TButton", font=self.face(22, "bold"), padding=(8, 8))
         style.configure("Muted.TLabel", foreground=p["muted"], background=p["bg"])
+        style.configure("TNotebook", background=p["bg"], bordercolor=p["line"], lightcolor=p["line"], darkcolor=p["line"])
+        style.configure("TNotebook.Tab", background=p["input"], foreground=p["muted"], padding=(12, 4))
+        style.map("TNotebook.Tab", background=[("selected", p["select"]), ("active", p["input"])],
+                  foreground=[("selected", p["ink"]), ("active", p["ink"])])
         for name in ("TEntry", "TCombobox"):
             style.configure(name, fieldbackground=p["input"], background=p["input"], foreground=p["ink"],
                             insertcolor=p["ink"], arrowcolor=p["ink"], bordercolor=p["line"],
-                            lightcolor=p["input"], darkcolor=p["input"], padding=(7, 4))
+                            lightcolor=p["input"], darkcolor=p["input"], padding=(7, 3))
             style.map(name, bordercolor=[("focus", p["accent"])], lightcolor=[("focus", p["input"])],
                       darkcolor=[("focus", p["input"])])
         style.map("TCombobox", fieldbackground=[("readonly", p["input"])],
@@ -145,7 +171,7 @@ class App:
             style.configure(f"{orientation}.TScrollbar", troughcolor=p["card"], background=p["line"], arrowcolor=p["ink"],
                             lightcolor=p["line"], darkcolor=p["line"], bordercolor=p["card"], arrowsize=self.px(16))
         style.configure("Treeview", background=p["card"], fieldbackground=p["card"], foreground=p["ink"],
-                        bordercolor=p["line"], lightcolor=p["card"], darkcolor=p["card"], rowheight=self.px(44), font=self.face(22))
+                        bordercolor=p["line"], lightcolor=p["card"], darkcolor=p["card"], rowheight=self.px(37), font=self.face(22))
         style.configure("Treeview.Heading", background=p["input"], foreground=p["ink"], padding=(4, 6),
                         bordercolor=p["line"], lightcolor=p["input"], darkcolor=p["input"], font=self.face(19, "bold"))
         style.map("Treeview.Heading", background=[("active", p["input"])])
@@ -153,122 +179,141 @@ class App:
 
     def build(self):
         p = COLORS[self.config.dark]
+        page = self.pages.index("current") if hasattr(self, "pages") and self.pages.winfo_exists() else 0
         for child in self.root.winfo_children():
             child.destroy()
         self.root.configure(bg=p["bg"])
+        self.root.title("HOI4 Cheat Manager" if self.config.language == "en" else "HOI4 Cheat Manager | 作弊管理器")
         self.style_widgets(p)
         body = ttk.Frame(self.root, padding=(20, 12, 20, 10))
         body.pack(fill="both", expand=True)
         head = ttk.Frame(body)
         head.pack(fill="x")
-        titles = ttk.Frame(head)
-        titles.pack(side="left")
-        ttk.Label(titles, text="HOI4 作弊管理器", font=self.face(36, "bold")).pack(anchor="w")
-        ttk.Label(titles, text=f"游戏内按 {self.config.hotkeys['show']} 打开主界面", style="Muted.TLabel",
-                  font=self.face(18)).pack(anchor="w")
-        controls = ttk.Frame(head)
-        controls.pack(side="right", anchor="n")
+        ttk.Label(head, text=self.tr("HOI4 作弊管理器"), font=self.face(34, "bold")).pack(side="left")
+        self.language_control(head)
+
+        controls = ttk.Frame(body)
+        controls.pack(fill="x", pady=(4, 0))
+        ttk.Label(controls, text=self.tr(f"游戏内按 {self.config.hotkeys['show']} 打开主界面"), style="Muted.TLabel",
+                  font=self.face(18)).pack(side="left")
         scale = ttk.Combobox(controls, values=tuple(f"{size}%" for size in UI_SCALES), state="readonly", width=5)
         scale.set(f"{self.config.ui_scale}%")
         scale.pack(side="right")
         scale.bind("<<ComboboxSelected>>", lambda _: self.resize_ui(int(scale.get()[:-1])))
-        ttk.Label(controls, text="字号").pack(side="right", padx=(8, 4))
+        ttk.Label(controls, text=self.tr("字号")).pack(side="right", padx=(8, 4))
         ttk.Button(controls, textvariable=self.mode_text, command=self.theme, width=4).pack(side="right")
-        ttk.Button(controls, text="快捷键设置", command=self.settings, width=9).pack(side="right", padx=(0, 7))
+        ttk.Button(controls, text=self.tr("快捷键设置"), command=self.settings, width=9).pack(side="right", padx=(0, 7))
         self.mode_text.set("浅色" if self.config.dark else "深色")
 
         actions = ttk.Frame(body)
-        actions.pack(fill="x", pady=(10, 10))
+        actions.pack(fill="x", pady=(8, 8))
         self.cheat_buttons = []
         for index, (name, title) in enumerate(CHEAT_BUTTONS.items()):
             actions.columnconfigure(index, weight=1, uniform="actions")
-            button = ttk.Button(actions, text=title, width=1, command=lambda action=name: self.request_cheat(action),
+            button = ttk.Button(actions, text=self.tr(title), width=1, command=lambda action=name: self.request_cheat(action),
                                 style="Action.Accent.TButton" if index == 0 else "Action.TButton")
             button.grid(row=0, column=index, sticky="ew", padx=(0, 8) if index < 3 else 0)
             self.cheat_buttons.append(button)
 
-        force_actions = ttk.Frame(body)
+        self.build_log(body, p)
+        self.pages = pages = ttk.Notebook(body)
+        pages.pack(fill="both", expand=True)
+        cheats = ttk.Frame(pages, padding=(9, 8))
+        gear = ttk.Frame(pages, padding=(10, 10))
+        pages.add(cheats, text=self.tr("作弊列表"))
+        pages.add(gear, text=self.tr("补给与军备"))
+
+        force_actions = ttk.Frame(gear)
         force_actions.pack(fill="x", pady=(0, 8))
         for index, (service, title) in enumerate(FORCE_LABELS.items()):
             force_actions.columnconfigure(index, weight=1, uniform="forces")
-            ttk.Button(force_actions, text=title, width=1,
+            ttk.Button(force_actions, text=self.tr(title), width=1,
                        command=lambda key=service: self.request_force(key)).grid(
                            row=0, column=index, sticky="ew", padx=(0, 8 if index < 2 else 0))
 
-        supply = ttk.Frame(body)
+        supply = ttk.Frame(gear)
         supply.pack(fill="x", pady=(0, 8))
-        ttk.Label(supply, text="燃油数量").pack(side="left", padx=(0, 8))
+        ttk.Label(supply, text=self.tr("燃油数量")).pack(side="left", padx=(0, 8))
         ttk.Entry(supply, textvariable=self.fuel_amount, width=11).pack(side="left", padx=(0, 8))
-        ttk.Button(supply, text="一键补燃油", command=self.request_fuel).pack(side="left", padx=(0, 12))
-        ttk.Button(supply, text="指定装备补充", command=self.request_equipment).pack(side="left")
+        ttk.Button(supply, text=self.tr("一键补燃油"), command=self.request_fuel).pack(side="left", padx=(0, 12))
+        ttk.Button(supply, text=self.tr("指定装备补充"), command=self.request_equipment).pack(side="left")
 
-        profiles = ttk.Frame(body)
-        profiles.pack(fill="x", pady=(0, 11))
-        ttk.Label(profiles, text="当前方案", font=self.face(21, "bold")).pack(side="left", padx=(0, 10))
+        profiles = ttk.Frame(cheats)
+        profiles.pack(fill="x", pady=(0, 7))
+        ttk.Label(profiles, text=self.tr("当前方案"), font=self.face(21, "bold")).pack(side="left", padx=(0, 10))
         self.profile_box = ttk.Combobox(profiles, textvariable=self.profile_name, state="readonly", width=7)
         self.profile_box.pack(side="left", fill="x", expand=True)
         self.profile_box.bind("<<ComboboxSelected>>", self.choose_profile)
-        ttk.Button(profiles, text="另存为…", command=self.copy_profile).pack(side="left", padx=(7, 0))
-        self.remove_profile_button = ttk.Button(profiles, text="删除方案", command=self.delete_profile)
+        ttk.Button(profiles, text=self.tr("另存为…"), command=self.copy_profile).pack(side="left", padx=(7, 0))
+        self.remove_profile_button = ttk.Button(profiles, text=self.tr("删除方案"), command=self.delete_profile)
         self.remove_profile_button.pack(side="left", padx=(7, 0))
         self.refresh_profiles()
 
-        filters = ttk.Frame(body)
-        filters.pack(fill="x", pady=(0, 8))
-        ttk.Label(filters, text="搜索作弊").pack(side="left", padx=(0, 8))
+        filters = ttk.Frame(cheats)
+        filters.pack(fill="x", pady=(0, 6))
+        ttk.Label(filters, text=self.tr("搜索作弊")).pack(side="left", padx=(0, 8))
         search_field = ttk.Entry(filters, textvariable=self.search, width=7)
         search_field.pack(side="left", fill="x", expand=True)
         self.root.bind("<Control-f>", lambda _: search_field.focus_set() if self.root.grab_current() is None else None)
-        kind_box = ttk.Combobox(filters, textvariable=self.kind_filter, values=(ALL_KINDS, *KINDS),
-                                state="readonly", width=10)
+        choices = {self.tr(kind): kind for kind in (ALL_KINDS, *KINDS)}
+        self.kind_box = kind_box = ttk.Combobox(filters, values=tuple(choices), state="readonly", width=10)
+        kind_box.set(self.tr(self.kind_filter.get()))
         kind_box.pack(side="left", padx=(8, 0))
-        kind_box.bind("<<ComboboxSelected>>", lambda _: self.refresh())
-        ttk.Checkbutton(filters, text="仅已勾选", variable=self.checked_filter,
+        kind_box.bind("<<ComboboxSelected>>", lambda _: self.choose_kind(choices[kind_box.get()]))
+        ttk.Checkbutton(filters, text=self.tr("仅已勾选"), variable=self.checked_filter,
                         command=self.refresh).pack(side="left", padx=(10, 8))
-        self.reset_filter_button = ttk.Button(filters, text="清除筛选", command=self.reset_filters)
+        self.reset_filter_button = ttk.Button(filters, text=self.tr("清除筛选"), command=self.reset_filters)
         self.reset_filter_button.pack(side="left")
 
-        self.build_log(body, p)
-        self.build_workspace(body, p)
+        self.build_workspace(cheats, p)
+        pages.select(page)
 
     def build_workspace(self, body, p):
         workspace = ttk.Frame(body)
         workspace.pack(fill="both", expand=True)
-        right = ttk.Frame(workspace)
-        right.pack(side="right", fill="y")
-        detail_width = self.px(218)
-        right.columnconfigure(0, minsize=detail_width + 26, weight=1)
-        right.rowconfigure(1, weight=1)
-        actions = ttk.Frame(right)
-        actions.grid(row=0, column=0, sticky="ew", pady=(0, 6))
-        actions.columnconfigure((0, 1, 2), weight=1, uniform="edit")
-        self.edit_button = ttk.Button(actions, text="编辑", command=self.edit, width=3)
-        self.edit_button.grid(row=0, column=0, sticky="ew", padx=(0, 6))
-        self.delete_button = ttk.Button(actions, text="删除", command=self.delete, width=3)
-        self.delete_button.grid(row=0, column=1, sticky="ew", padx=(0, 6))
-        ttk.Button(actions, text="添加", command=self.add, width=3, style="Accent.TButton").grid(
-            row=0, column=2, sticky="ew")
-        left = ttk.Frame(workspace)
-        left.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        actions = ttk.Frame(workspace)
+        actions.pack(fill="x", pady=(0, 6))
+        self.counter = ttk.Label(actions, style="Muted.TLabel", font=self.face(18))
+        self.counter.pack(side="left", padx=(0, 7))
+        self.check_matches = ttk.Button(actions, text=self.tr("勾选结果"), command=lambda: self.set_matches(True), width=0)
+        self.check_matches.pack(side="left", padx=(0, 5))
+        self.clear_matches = ttk.Button(actions, text=self.tr("取消勾选"), command=lambda: self.set_matches(False), width=0)
+        self.clear_matches.pack(side="left")
+        ttk.Button(actions, text=self.tr("添加"), command=self.add, width=0, style="Accent.TButton").pack(side="right")
+        self.delete_button = ttk.Button(actions, text=self.tr("删除"), command=self.delete, width=0)
+        self.delete_button.pack(side="right", padx=5)
+        self.edit_button = ttk.Button(actions, text=self.tr("编辑"), command=self.edit, width=0)
+        self.edit_button.pack(side="right", padx=(0, 5))
+        self.detail_button = ttk.Button(actions, text=self.tr("详情"), command=self.show_entry_details, width=0)
 
-        tablebar = ttk.Frame(left)
-        tablebar.pack(fill="x", pady=(0, 6))
-        self.counter = ttk.Label(tablebar, style="Muted.TLabel", font=self.face(18))
-        self.counter.pack(side="left")
-        self.clear_matches = ttk.Button(tablebar, text="取消勾选", command=lambda: self.set_matches(False), width=7)
-        self.clear_matches.pack(side="right")
-        self.check_matches = ttk.Button(tablebar, text="勾选结果", command=lambda: self.set_matches(True), width=7)
-        self.check_matches.pack(side="right", padx=6)
+        content = ttk.Frame(workspace)
+        content.pack(fill="both", expand=True)
+        detail_width = self.px(226)
+        right = ttk.Frame(content, width=detail_width + 24)
+        right.pack(side="right", fill="y")
+        right.pack_propagate(False)
+        left = ttk.Frame(content)
+        left.pack(side="left", fill="both", expand=True)
+
+        def resize(event):
+            if event.width < self.px(880) and right.winfo_manager():
+                right.pack_forget()
+                self.detail_button.pack(side="right", padx=(0, 5))
+            elif event.width >= self.px(880) and not right.winfo_manager():
+                self.detail_button.pack_forget()
+                right.pack(side="right", fill="y", before=left)
+
+        content.bind("<Configure>", resize)
 
         table = ttk.Frame(left)
         table.pack(fill="both", expand=True)
         columns = ("checked", "label", "command", "kind")
         self.tree = ttk.Treeview(table, columns=columns, show="headings", selectmode="browse", height=8)
         headers = ("勾选", "效果", "作弊码 / 参数", "类型")
-        widths = (54, 202, 188, 99)
-        minimums = (54, 164, 138, 91)
+        widths = (54, 215, 180, 108)
+        minimums = (54, 164, 138, 106)
         for column, label, width, minimum in zip(columns, headers, widths, minimums):
-            self.tree.heading(column, text=label, anchor="w" if column != "checked" else "center")
+            self.tree.heading(column, text=self.tr(label), anchor="w" if column != "checked" else "center")
             self.tree.column(column, width=self.px(width), minwidth=self.px(minimum), anchor="center" if column == "checked" else "w",
                              stretch=column in {"label", "command"})
         self.tree.tag_configure("stripe", background=p["stripe"])
@@ -286,8 +331,8 @@ class App:
         self.tree.bind("<<TreeviewSelect>>", self.select_row)
 
         inspector = ttk.Frame(right, style="Panel.TFrame", padding=(13, 10))
-        inspector.grid(row=1, column=0, sticky="nsew")
-        ttk.Label(inspector, text="指令详情", style="Card.TLabel", font=self.face(22, "bold")).pack(anchor="w")
+        inspector.pack(fill="both", expand=True, padx=(8, 0))
+        ttk.Label(inspector, text=self.tr("指令详情"), style="Card.TLabel", font=self.face(22, "bold")).pack(anchor="w")
         ttk.Label(inspector, textvariable=self.selected_label, style="Card.TLabel", font=self.face(22, "bold"),
                   wraplength=detail_width).pack(anchor="w", pady=(7, 0))
         ttk.Label(inspector, textvariable=self.details, style="Warning.TLabel", wraplength=detail_width).pack(
@@ -298,14 +343,20 @@ class App:
             anchor="w", pady=(4, 0))
         self.refresh()
 
+    def show_entry_details(self):
+        if self.selected is not None:
+            messagebox.showinfo(self.tr("指令详情"),
+                                "\n".join(filter(None, (self.selected_label.get(), self.selected_command.get(),
+                                                        self.selected_meta.get(), self.details.get()))), parent=self.root)
+
     def build_log(self, body, p):
         self.footer = ttk.Frame(body)
         self.footer.pack(side="bottom", fill="x", pady=(6, 0))
         self.log_toggle = ttk.Button(self.footer, command=self.toggle_log)
         self.log_toggle.pack(side="left", padx=(0, 7))
-        ttk.Button(self.footer, text="阵营管理", command=self.open_factions, width=7).pack(side="left")
-        ttk.Button(self.footer, text="返回游戏", command=self.return_to_game, width=7).pack(side="right")
-        self.arm_button = ttk.Button(self.footer, textvariable=self.armed_status, command=self.toggle_arm, width=13)
+        ttk.Button(self.footer, text=self.tr("阵营管理"), command=self.open_factions).pack(side="left")
+        ttk.Button(self.footer, text=self.tr("返回游戏"), command=self.return_to_game).pack(side="right")
+        self.arm_button = ttk.Button(self.footer, textvariable=self.armed_status, command=self.toggle_arm)
         self.arm_button.pack(side="right", padx=(0, 7))
         self.arm_label()
         self.status_line = ttk.Frame(body)
@@ -324,7 +375,7 @@ class App:
         self.draw_log()
 
     def show_log(self):
-        self.log_toggle.configure(text="收起记录" if self.log_visible else "执行记录")
+        self.log_toggle.configure(text=self.tr("收起记录" if self.log_visible else "执行记录"))
         if self.log_visible:
             self.log_panel.pack(after=self.status_line, side="bottom", fill="x", pady=(6, 0))
         else:
@@ -348,12 +399,12 @@ class App:
     def toggle_arm(self):
         if self.listener.armed:
             self.listener.armed = False
-            self.listener.interrupt += 1
+            self.listener.interrupt_for("执行快捷键已停用。")
             self.status.set("快捷键已停用")
         elif not self.inventory or not getattr(self.listener, "healthy", False):
-            messagebox.showinfo("快捷键暂不可用", "请检查本机游戏识别与执行记录。", parent=self.root)
-        elif messagebox.askokcancel("确认当前会话", "请确认已进入本地单人非铁人存档。"
-                                    "\n建议先暂停。F8 可解锁科技并增加库存，部分效果会影响 AI。",
+            messagebox.showinfo(self.tr("快捷键暂不可用"), self.tr("请检查本机游戏识别与执行记录。"), parent=self.root)
+        elif messagebox.askokcancel(self.tr("确认当前会话"), self.tr("请确认已进入本地单人非铁人存档。"
+                                    "\n建议先暂停。F8 可解锁科技并增加库存，部分效果会影响 AI。"),
                                     parent=self.root):
             self.listener.armed = True
             self.status.set("已启用，仅响应前台游戏")
@@ -366,14 +417,19 @@ class App:
         try:
             save_config(self.path, updated)
         except OSError as error:
-            messagebox.showerror("保存失败", str(error), parent=self.root)
+            messagebox.showerror(self.tr("保存失败"), self.tr(str(error)), parent=self.root)
             return False
         self.config = updated
         return True
 
     def refresh_profiles(self):
-        self.profile_name.set(self.config.profile)
-        self.profile_box.configure(values=self.config.profile_names)
+        self.profile_choices = {name: name for name in self.config.profile_names if name != DEFAULT_PROFILE}
+        default_label = self.tr(DEFAULT_PROFILE)
+        if default_label in self.profile_choices:
+            default_label = DEFAULT_PROFILE
+        self.profile_choices = {default_label: DEFAULT_PROFILE, **self.profile_choices}
+        self.profile_name.set(next(label for label, profile in self.profile_choices.items() if profile == self.config.profile))
+        self.profile_box.configure(values=tuple(self.profile_choices))
         self.remove_profile_button.state(["disabled" if self.config.profile == DEFAULT_PROFILE else "!disabled"])
 
     def apply_profile(self, updated):
@@ -383,22 +439,22 @@ class App:
         self.refresh_profiles()
 
     def choose_profile(self, _=None):
-        self.apply_profile(self.config.choose_profile(self.profile_name.get()))
+        self.apply_profile(self.config.choose_profile(self.profile_choices[self.profile_name.get()]))
 
     def copy_profile(self):
-        name = simpledialog.askstring("另存作弊方案", "新方案名称", parent=self.root)
+        name = simpledialog.askstring(self.tr("另存作弊方案"), self.tr("新方案名称"), parent=self.root)
         if name is None:
             return
         try:
             updated = self.config.copy_profile(name)
         except ValueError as error:
-            messagebox.showerror("无法保存方案", str(error), parent=self.root)
+            messagebox.showerror(self.tr("无法保存方案"), self.tr(str(error)), parent=self.root)
             return
         self.apply_profile(updated)
 
     def delete_profile(self):
         if self.config.profile != DEFAULT_PROFILE and messagebox.askyesno(
-            "删除作弊方案", f"删除「{self.config.profile}」并切回默认方案？", parent=self.root
+            self.tr("删除作弊方案"), self.tr(f"删除「{self.config.profile}」并切回默认方案？"), parent=self.root
         ):
             self.apply_profile(self.config.delete_profile())
 
@@ -408,16 +464,37 @@ class App:
     def resize_ui(self, scale):
         self.restyle(ui_scale=scale)
 
+    def language_control(self, parent):
+        selector = ttk.Combobox(parent, values=tuple(LANGUAGES.values()), state="readonly", width=9)
+        selector.set(LANGUAGES[self.config.language])
+        selector.pack(side="right")
+        selector.bind("<<ComboboxSelected>>", lambda _: self.choose_language(selector))
+        ttk.Label(parent, text=self.tr("语言")).pack(side="right", padx=(0, 7))
+        return selector
+
+    def choose_language(self, selector):
+        language = next(key for key, label in LANGUAGES.items() if label == selector.get())
+        if language == self.config.language:
+            return
+        if not self.restyle(language=language):
+            selector.set(LANGUAGES[self.config.language])
+
     def restyle(self, **changes):
+        if self.busy or self.cheat_pending or self.faction_pending or self.force_pending:
+            return False
         previous = self.faction_panel
         connected = previous.game if previous else None
         visible = previous and previous.window.state() != "withdrawn"
-        if self.commit(**changes):
+        view = previous.view_state() if previous else None
+        if not changes or self.commit(**changes):
             self.faction_panel = None
-            self.faction_pending = None
+            self.status.set(self.status.raw)
             self.build()
-            if visible:
-                self.open_factions(connected)
+            if previous:
+                self.faction_panel = FactionPanel(self, COLORS[self.config.dark])
+                self.faction_panel.restore_view(connected, view, visible)
+            return True
+        return False
 
     # ttk uses string item IDs. Keep their mapping to config positions intact.
     def index(self):
@@ -429,6 +506,7 @@ class App:
         state = "disabled" if self.selected is None else "!disabled"
         self.edit_button.state([state])
         self.delete_button.state([state])
+        self.detail_button.state([state])
         if self.selected is None:
             self.selected_label.set("")
             self.selected_command.set("")
@@ -450,15 +528,15 @@ class App:
             spec = SPECS.get(item.code)
             self.tree.insert("", "end", iid=str(index),
                              tags=("stripe",) if row % 2 else (),
-                             values=("☑" if item.checked else "☐", spec.label if spec else "自定义",
-                                     item.command, item.kind))
+                             values=("☑" if item.checked else "☐", self.tr(spec.label if spec else "自定义"),
+                                     item.command, self.tr(item.kind)))
         total = len(self.config.entries)
         checked = sum(item.checked for item in self.config.entries)
-        self.counter.configure(text=f"{checked} / {total} 已勾选" + (f" · 显示 {len(visible)} 条" if len(visible) != total else ""))
+        self.counter.configure(text=self.tr(f"{checked} / {total} 已勾选" + (f" · 显示 {len(visible)} 条" if len(visible) != total else "")))
         if visible:
             self.empty_table.place_forget()
         else:
-            self.empty_table.configure(text="没有匹配的指令" if total else "当前方案无指令")
+            self.empty_table.configure(text=self.tr("没有匹配的指令" if total else "当前方案无指令"))
             self.empty_table.place(relx=0.5, rely=0.5, anchor="center")
         self.check_matches.state(["!disabled" if any(not item.checked for _, item in visible) else "disabled"])
         self.clear_matches.state(["!disabled" if any(item.checked for _, item in visible) else "disabled"])
@@ -474,9 +552,14 @@ class App:
     def matches(self):
         kind = self.kind_filter.get()
         return filtered_entries(self.config.entries, self.search.get(),
-                                None if kind == ALL_KINDS else kind, self.checked_filter.get())
+                                None if kind == ALL_KINDS else kind, self.checked_filter.get(), self.config.language)
+
+    def choose_kind(self, kind):
+        self.kind_filter.set(kind)
+        self.refresh()
 
     def reset_filters(self):
+        self.kind_box.set(self.tr(ALL_KINDS))
         self.kind_filter.set(ALL_KINDS)
         self.checked_filter.set(False)
         self.search.set("")
@@ -521,7 +604,7 @@ class App:
     def delete(self):
         if (index := self.index()) is not None:
             item = self.config.entries[index]
-            if not messagebox.askyesno("删除指令", f"从当前方案删除「{item.command}」？", parent=self.root):
+            if not messagebox.askyesno(self.tr("删除指令"), self.tr(f"从当前方案删除「{item.command}」？"), parent=self.root):
                 return
             updated = self.config.entries.copy()
             updated.pop(index)
@@ -531,7 +614,7 @@ class App:
 
     def dialog(self, title):
         window = tk.Toplevel(self.root)
-        window.title(title)
+        window.title(self.tr(title))
         window.configure(bg=COLORS[self.config.dark]["bg"])
         window.transient(self.root)
         window.resizable(False, False)
@@ -545,8 +628,8 @@ class App:
     def dialog_actions(self, window, form, row, submit, label="保存"):
         buttons = ttk.Frame(form)
         buttons.grid(row=row, column=0, columnspan=2, sticky="e", pady=(14, 0))
-        ttk.Button(buttons, text="取消", command=window.destroy).pack(side="left", padx=(0, 8))
-        ttk.Button(buttons, text=label, command=submit, style="Accent.TButton").pack(side="left")
+        ttk.Button(buttons, text=self.tr("取消"), command=window.destroy).pack(side="left", padx=(0, 8))
+        ttk.Button(buttons, text=self.tr(label), command=submit, style="Accent.TButton").pack(side="left")
         window.bind("<Return>", lambda _: submit())
 
     def edit_entry(self, index):
@@ -554,20 +637,21 @@ class App:
         window, form = self.dialog("编辑作弊码" if item else "添加作弊码")
         code = tk.StringVar(value=item.command.split()[0] if item else "")
         params = tk.StringVar(value=item.params if item else "")
-        param_label = tk.StringVar(value="参数")
-        description = tk.StringVar()
-        kind = tk.StringVar(value=item.kind if item else ONCE)
+        param_label = self.display_text("参数")
+        description = self.display_text()
+        kinds = {self.tr(value): value for value in KINDS}
+        kind = tk.StringVar(value=self.tr(item.kind if item else ONCE))
         checked = tk.BooleanVar(value=item.checked if item else True)
         known = {spec.name.split()[0]: spec.name.partition(" ")[2] for spec in (*PRESETS, *SUPPLY_PRESETS)}
-        ttk.Label(form, text="作弊码").grid(row=0, column=0, sticky="w", padx=(0, 12))
+        ttk.Label(form, text=self.tr("作弊码")).grid(row=0, column=0, sticky="w", padx=(0, 12))
         command_field = ttk.Combobox(form, textvariable=code, values=tuple(known), width=42)
         command_field.grid(row=0, column=1, sticky="ew")
         ttk.Label(form, textvariable=param_label).grid(row=1, column=0, sticky="w", pady=(10, 0))
         ttk.Entry(form, textvariable=params).grid(row=1, column=1, pady=(10, 0), sticky="ew")
-        ttk.Label(form, text="类型").grid(row=2, column=0, sticky="w", pady=(10, 0))
-        category = ttk.Combobox(form, textvariable=kind, values=KINDS, state="readonly")
+        ttk.Label(form, text=self.tr("类型")).grid(row=2, column=0, sticky="w", pady=(10, 0))
+        category = ttk.Combobox(form, textvariable=kind, values=tuple(kinds), state="readonly")
         category.grid(row=2, column=1, pady=(10, 0), sticky="ew")
-        ttk.Checkbutton(form, text="勾选到当前方案", variable=checked).grid(row=3, column=1, sticky="w", pady=(8, 0))
+        ttk.Checkbutton(form, text=self.tr("勾选到当前方案"), variable=checked).grid(row=3, column=1, sticky="w", pady=(8, 0))
         ttk.Label(form, textvariable=description, wraplength=430,
                   style="Muted.TLabel").grid(row=4, column=0, columnspan=2, sticky="w", pady=(10, 0))
 
@@ -580,7 +664,7 @@ class App:
             category.state(["disabled" if spec else "!disabled"])
             if spec:
                 using_province = canonical == "tp" and (len(parts) > 1 or bool(params.get().strip()))
-                kind.set(TARGET if using_province else spec.kind)
+                kind.set(self.tr(TARGET if using_province else spec.kind))
 
         code.trace_add("write", describe_code)
         params.trace_add("write", describe_code)
@@ -595,9 +679,9 @@ class App:
                         raise ValueError("请清空下方参数框，或在作弊码框仅保留指令名称。")
                 else:
                     command = f"{command} {params.get().strip()}"
-                new = entry(command, kind.get(), checked.get())
+                new = entry(command, kinds[kind.get()], checked.get())
             except ValueError as error:
-                messagebox.showerror("指令格式有误", str(error), parent=window)
+                messagebox.showerror(self.tr("指令格式有误"), self.tr(str(error)), parent=window)
                 return
             entries = self.config.entries.copy()
             if index is None:
@@ -620,14 +704,15 @@ class App:
         window, form = self.dialog("快捷键设置")
         values = {name: tk.StringVar(value=self.config.hotkeys[name]) for name in ACTIONS}
         for row, (name, label) in enumerate(ACTIONS.items()):
-            ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", padx=(0, 15), pady=4)
+            ttk.Label(form, text=self.tr(label)).grid(row=row, column=0, sticky="w", padx=(0, 15), pady=4)
             ttk.Entry(form, textvariable=values[name], width=26).grid(row=row, column=1, pady=4, sticky="ew")
-        key = tk.StringVar(value=self.config.console_key)
+        console_keys = {self.tr(key): key for key in CONSOLE_KEYS}
+        key = tk.StringVar(value=self.tr(self.config.console_key))
         offset = len(ACTIONS)
-        ttk.Label(form, text="游戏控制台键").grid(row=offset, column=0, sticky="w", pady=4)
-        ttk.Combobox(form, textvariable=key, values=tuple(CONSOLE_KEYS),
+        ttk.Label(form, text=self.tr("游戏控制台键")).grid(row=offset, column=0, sticky="w", pady=4)
+        ttk.Combobox(form, textvariable=key, values=tuple(console_keys),
                      state="readonly").grid(row=offset, column=1, sticky="ew")
-        ttk.Label(form, text="示例  Ctrl+Shift+F8。支持 F1–F24、字母、数字及方向键。",
+        ttk.Label(form, text=self.tr("示例  Ctrl+Shift+F8。支持 F1–F24、字母、数字及方向键。"),
                   style="Muted.TLabel").grid(row=offset + 1, column=0, columnspan=2, pady=(10, 0), sticky="w")
 
         def submit():
@@ -635,19 +720,20 @@ class App:
             try:
                 bindings = validate_hotkeys(updated)
             except ValueError as error:
-                messagebox.showerror("快捷键有误", str(error), parent=window)
+                messagebox.showerror(self.tr("快捷键有误"), self.tr(str(error)), parent=window)
                 return
-            if self.commit(hotkeys=updated, console_key=key.get()):
+            if self.commit(hotkeys=updated, console_key=console_keys[key.get()]):
                 self.listener.bindings = {binding: name for name, binding in bindings.items()}
                 window.destroy()
-                self.build()
+                self.restyle()
 
         self.dialog_actions(window, form, offset + 2, submit)
 
     def draw_log(self):
         self.log_box.configure(state="normal")
         self.log_box.delete("1.0", "end")
-        self.log_box.insert("end", "\n".join(self.notes[-150:]))
+        self.log_box.insert("end", "\n".join(stamp + "  " + self.tr(message)
+                                              for stamp, _, message in (line.partition("  ") for line in self.notes[-150:])))
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
 
@@ -720,13 +806,14 @@ class App:
 
         title = CHEAT_BUTTONS[action]
         window, form = self.dialog(title)
-        ttk.Label(form, text=f"{title} · {count} 条指令", font=self.face(24, "bold")).grid(row=0, sticky="w")
+        ttk.Label(form, text=self.tr(f"{title} · {count} 条指令"), font=self.face(24, "bold")).grid(row=0, sticky="w")
         notes = {"leader": "请在游戏中先选中一名有效的陆军将领。\n",
                  "all": "部分指令会影响 AI，也可能产生无法撤销的效果。\n"}
         note = notes.get(action, "")
         if action == "all" and any(item.canonical == "tp" and item.kind == SWITCH for item in plan):
             note += "鼠标传送安排在最后。请在控制台关闭后点选目的地。\n"
-        ttk.Label(form, text=note + "请确认已进入本地单人非铁人存档，游戏已暂停。确认后会切回游戏执行。",
+        ttk.Label(form, text=self.tr(note + "请确认已进入本地单人非铁人存档，游戏已暂停。"
+                  "确认后会切回游戏，右下角显示执行进度。"),
                   wraplength=self.px(500), justify="left").grid(row=1, sticky="w", pady=(8, 0))
 
         def begin():
@@ -741,7 +828,9 @@ class App:
         self.dialog_actions(window, form, 2, begin, label="确认执行")
 
     def queue_cheat(self, action, game, config, *, from_panel=False):
+        self.listener.execution_pending = True
         self.cheat_pending = (action, game, config, FocusHandoff(time.monotonic() + 8))
+        self.overlay.begin(game, CHEAT_BUTTONS[action])
         self.status.set("等待游戏回到前台并松开键鼠…")
         if from_panel:
             self.handoff_to_game(game)
@@ -762,7 +851,7 @@ class App:
             self.status.set("请先进入本地单人非铁人局并暂停，然后从游戏打开管理器。")
             return None
         if self.confirmed_game != game:
-            if not messagebox.askokcancel("连接游戏", "请确认已进入本地单人非铁人地图，且游戏已暂停。", parent=self.root):
+            if not messagebox.askokcancel(self.tr("连接游戏"), self.tr("请确认已进入本地单人非铁人地图，且游戏已暂停。"), parent=self.root):
                 return None
             self.confirmed_game = game
         return game
@@ -785,7 +874,7 @@ class App:
         if not game:
             return
         window, form = self.dialog("指定装备补充")
-        progress = ttk.Label(form, text="正在读取本局启用模组的装备和中文名称…")
+        progress = ttk.Label(form, text=self.tr("正在读取本局启用模组的装备和中文名称…"))
         progress.grid(row=0, column=0, columnspan=2, sticky="w")
         inventory = self.inventory
 
@@ -802,23 +891,23 @@ class App:
         if not window.winfo_exists():
             return
         if not models:
-            progress.configure(text=error or "未读取到可选装备型号。", wraplength=self.px(540))
-            ttk.Button(form, text="关闭", command=window.destroy).grid(row=1, column=1, sticky="e", pady=(10, 0))
+            progress.configure(text=self.tr(error or "未读取到可选装备型号。"), wraplength=self.px(540))
+            ttk.Button(form, text=self.tr("关闭"), command=window.destroy).grid(row=1, column=1, sticky="e", pady=(10, 0))
             return
-        progress.configure(text="搜索中文名称或型号 ID，选中装备后填写补充数量。")
+        progress.configure(text=self.tr("搜索中文名称或型号 ID，选中装备后填写补充数量。"))
         search = tk.StringVar()
         amount = tk.StringVar(value="1000")
         field = ttk.Entry(form, textvariable=search)
         field.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 8))
         table = ttk.Treeview(form, show="headings", columns=("name", "model", "year"), selectmode="browse", height=10)
         for key, title, width in (("name", "中文型号", 205), ("model", "型号 ID", 245), ("year", "年代", 62)):
-            table.heading(key, text=title)
+            table.heading(key, text=self.tr(title))
             table.column(key, width=self.px(width), anchor="center" if key == "year" else "w")
         table.grid(row=2, column=0, columnspan=2, sticky="ew")
         bar = ttk.Scrollbar(form, orient="vertical", command=table.yview)
         bar.grid(row=2, column=2, sticky="ns")
         table.configure(yscrollcommand=bar.set)
-        ttk.Label(form, text="补充数量").grid(row=3, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(form, text=self.tr("补充数量")).grid(row=3, column=0, sticky="w", pady=(8, 0))
         ttk.Entry(form, textvariable=amount).grid(row=3, column=1, sticky="ew", pady=(8, 0))
         choices = {model.model: model for model in models}
 
@@ -839,7 +928,7 @@ class App:
                     raise ValueError("请先选中一种装备型号。")
                 command = equipment_command(choices[selection[0]], amount.get())
             except ValueError as failure:
-                messagebox.showerror("补充装备", str(failure), parent=window)
+                messagebox.showerror(self.tr("补充装备"), self.tr(str(failure)), parent=window)
                 return
             if self.busy or self.cheat_pending or self.faction_pending or self.force_pending or not game.valid():
                 self.status.set("游戏会话已变更，或有操作正在执行。")
@@ -862,7 +951,7 @@ class App:
             self.status.set("请先进入本地单人非铁人局并暂停，然后从游戏打开管理器。")
             return
         if self.confirmed_game != game:
-            if not messagebox.askokcancel("读取当前军备", "请确认已进入本地单人非铁人地图，且游戏已暂停。", parent=self.root):
+            if not messagebox.askokcancel(self.tr("读取当前军备"), self.tr("请确认已进入本地单人非铁人地图，且游戏已暂停。"), parent=self.root):
                 return
             self.confirmed_game = game
         self.queue_force(service, game)
@@ -908,7 +997,7 @@ class App:
 
     def show_force_plan(self, game, plan):
         window, form = self.dialog(f"{FORCE_LABELS[plan.service]} · {plan.country}")
-        ttk.Label(form, text=plan.note, wraplength=self.px(575), justify="left").grid(
+        ttk.Label(form, text=self.tr(plan.note), wraplength=self.px(575), justify="left").grid(
             row=0, column=0, columnspan=2, sticky="w")
         if plan.rows:
             table = ttk.Treeview(form, show="headings", columns=("model", "demand", "stock", "amount"),
@@ -916,7 +1005,7 @@ class App:
             labels = ("型号", "现役" if plan.service == "navy" else "目标库存",
                       "库存", "排产" if plan.service == "navy" else "补入")
             for key, text, width in zip(table["columns"], labels, (290, 78, 78, 78)):
-                table.heading(key, text=text)
+                table.heading(key, text=self.tr(text))
                 table.column(key, width=self.px(width), anchor="w" if key == "model" else "center")
             for row in plan.rows:
                 table.insert("", "end", values=(f"{row.item.label} · {row.item.model}", row.deployed,
@@ -926,9 +1015,9 @@ class App:
             table.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
             bar.grid(row=1, column=2, sticky="ns", pady=(10, 0))
             if plan.service == "navy":
-                ttk.Label(form, text="\n".join(
+                ttk.Label(form, text=self.tr("\n".join(
                     row.item.label + " · " + "、".join(name for _, name in row.item.modules)
-                    for row in plan.rows), wraplength=self.px(575)).grid(row=2, column=0, columnspan=2, sticky="w")
+                    for row in plan.rows)), wraplength=self.px(575)).grid(row=2, column=0, columnspan=2, sticky="w")
         if any(row.amount for row in plan.rows):
             def submit():
                 window.destroy()
@@ -936,8 +1025,8 @@ class App:
                     self.queue_force(plan.service, game, plan)
             self.dialog_actions(window, form, 3, submit, label="一键应用")
         else:
-            ttk.Label(form, text="本次没有需要提交的项目。").grid(row=3, column=0, sticky="w", pady=(8, 0))
-            ttk.Button(form, text="关闭", command=window.destroy).grid(row=3, column=1, sticky="e")
+            ttk.Label(form, text=self.tr("本次没有需要提交的项目。")).grid(row=3, column=0, sticky="w", pady=(8, 0))
+            ttk.Button(form, text=self.tr("关闭"), command=window.destroy).grid(row=3, column=1, sticky="e")
 
     def start_cheat(self, action, game, serial, config):
         if self.session != (game.pid, game.hwnd):
@@ -945,25 +1034,32 @@ class App:
             self.managed.clear()
         self.busy = True
         self.status.set(f"正在执行 · {ACTIONS[action]}")
+        self.overlay.update("正在连接控制台并确认游戏版本…")
         inventory = self.inventory
 
         def work():
             def log(message):
                 self.events.put(("log", message))
+
+            def progress(detail, index, total):
+                self.events.put(("cheat_progress", (detail, index, total)))
+
             outcome = "执行中断 · 可查看执行记录"
+            failed = True
             try:
                 source = Path(inventory["game"]) / "gfx/interface/console_win_bg.dds"
                 try:
                     profile = game_data(game, inventory)
                 except (OSError, ValueError):
                     profile = None
-                keyboard = GameInput(game, lambda: serial != self.listener.interrupt)
+                keyboard = GameInput(game, lambda: self.listener.cancellation(serial))
                 wait_modifiers(keyboard)
                 ocr = OCR()
                 try:
                     with Console(keyboard, source, ocr, CONSOLE_KEYS[config.console_key], inventory["version"],
                                  NativeSwitches(game), profile) as console:
-                        outcome = run(console, config.entries, action, self.managed, inventory["commands"], log)
+                        outcome = run(console, config.entries, action, self.managed, inventory["commands"], log, progress)
+                    failed = False
                 finally:
                     ocr.close()
             except (Interrupted, OSError, RuntimeError, ValueError) as error:
@@ -972,7 +1068,7 @@ class App:
             except Exception as error:
                 log(f"执行中断（{type(error).__name__}）：{error}")
             finally:
-                self.events.put(("idle", outcome))
+                self.events.put(("idle", (outcome, failed)))
 
         threading.Thread(target=work, daemon=True, name="HOI4 command dispatch").start()
 
@@ -993,35 +1089,45 @@ class App:
             panel.status.set("请进入本地单人游戏，再从主界面重新打开阵营管理。")
             return
         if not self.listener.armed and self.confirmed_game != panel.game:
-            if not messagebox.askokcancel("确认当前会话", "请确认已进入本地单人非铁人存档，并先暂停游戏。",
+            if not messagebox.askokcancel(self.tr("确认当前会话"), self.tr("请确认已进入本地单人非铁人存档，并先暂停游戏。"),
                                          parent=panel.window):
                 return
             self.confirmed_game = panel.game
         panel.status.set("即将切回游戏。若 Windows 阻止切换，请在 15 秒内手动返回游戏。")
-        self.faction_pending = (panel, request, time.monotonic() + 15)
+        self.faction_pending = (panel, request, FocusHandoff(time.monotonic() + 15))
         panel.game.activate()
 
-    def start_faction(self, panel, request):
+    def start_faction(self, panel, request, serial):
         game = panel.game
-        serial = self.listener.interrupt
         self.busy = True
         inventory, config = self.inventory, self.config
         has_aliases = bool(panel.aliases)
+        known_catalog = (panel.ideologies, panel.autonomy_levels) if panel.catalog_ready else None
         panel.status.set("正在等待游戏回执。")
 
         def work():
-            current, aliases = None, None
+            current, aliases, loaded_catalog = None, None, None
             try:
                 profile = game_data(game, inventory)
-                asset = Path(inventory["game"]) / "gfx/interface/console_win_bg.dds"
-                keyboard = GameInput(game, lambda: serial != self.listener.interrupt)
+                source = Path(inventory["game"])
+                asset = source / "gfx/interface/console_win_bg.dds"
+                definitions = known_catalog
+                if definitions is None:
+                    try:
+                        loaded_catalog = definitions = country_catalog(source, profile)
+                    except (OSError, ValueError) as error:
+                        self.events.put(("log", f"未能读取本局政体目录：{error}"))
+                governments, levels = definitions or ({}, {})
+                keyboard = GameInput(game, lambda: self.listener.cancellation(serial))
                 wait_modifiers(keyboard)
                 ocr = OCR()
                 try:
                     with Console(keyboard, asset, ocr, CONSOLE_KEYS[config.console_key], inventory["version"]) as console:
-                        session = FactionSession(console, profile)
+                        session = FactionSession(console, profile, tuple(governments), tuple(levels))
                         if request is None:
                             current, status = session.snapshot(), "已刷新本局国家、阵营和成员。"
+                        elif isinstance(request, CountryEdit):
+                            current, status = session.apply_country(request, game.started_at())
                         else:
                             current, status = session.apply(request)
                 finally:
@@ -1030,7 +1136,7 @@ class App:
                     aliases = chinese_aliases(inventory["game"], profile)
             except Exception as error:
                 status = str(error) or type(error).__name__
-            self.events.put(("faction_result", (panel, current, status, aliases)))
+            self.events.put(("faction_result", (panel, current, status, aliases, loaded_catalog)))
 
         threading.Thread(target=work, daemon=True, name="HOI4 faction dispatch").start()
 
@@ -1053,16 +1159,21 @@ class App:
                     self.record(data)
                     if kind == "error":
                         self.status.set("未识别到游戏安装")
+                elif kind == "cheat_progress":
+                    self.overlay.update(*data)
                 elif kind == "idle":
                     self.busy = False
-                    self.status.set(data)
+                    self.listener.execution_pending = False
+                    outcome, failed = data
+                    self.status.set(outcome)
+                    self.overlay.finish(outcome, failed)
                 elif kind == "equipment_catalog":
                     self.show_equipment(*data)
                 elif kind == "faction_result":
                     self.busy = False
-                    panel, current, status, aliases = data
+                    panel, current, status, aliases, catalog = data
                     if panel.window.winfo_exists():
-                        panel.finish(current, status, aliases)
+                        panel.finish(current, status, aliases, catalog)
                     self.record("阵营管理 · " + status)
                 elif kind == "force_result":
                     self.busy = False
@@ -1094,6 +1205,7 @@ class App:
             valid = game.valid()
             if self.exiting or not valid or now >= handoff.deadline:
                 self.cheat_pending = None
+                self.listener.execution_pending = False
                 if not self.exiting:
                     if not valid:
                         note = "未发送：游戏窗口已经关闭。"
@@ -1103,24 +1215,27 @@ class App:
                         note = "未发送：游戏窗口未能稳定回到前台。"
                     self.status.set(note)
                     self.record(note)
+                    self.overlay.finish(note, failed=True)
                     if self.root.state() == "iconic":
                         self.show_main()
             elif not self.busy and handoff.observe(now, game.active(), controls_released(), self.listener.interrupt):
                 self.cheat_pending = None
                 self.start_cheat(action, game, handoff.serial, config)
         if self.faction_pending:
-            panel, request, deadline = self.faction_pending
+            panel, request, handoff = self.faction_pending
+            now = time.monotonic()
             if self.exiting or not panel.window.winfo_exists():
                 self.faction_pending = None
-            elif not panel.game.valid() or time.monotonic() >= deadline:
+            elif not panel.game.valid() or now >= handoff.deadline:
                 self.faction_pending = None
                 panel.status.set("连接超时，未发送命令。请从游戏前台重新连接。")
-            elif panel.game.active() and not self.busy:
+            elif not self.busy and handoff.observe(now, panel.game.active(), controls_released(), self.listener.interrupt):
                 self.faction_pending = None
-                self.start_faction(panel, request)
+                self.start_faction(panel, request, handoff.serial)
         if self.exiting and not self.busy:
             self.root.destroy()
             return
+        self.overlay.tick(COLORS[self.config.dark])
         self.root.after(45, self.poll)
 
     def close(self):
@@ -1128,8 +1243,10 @@ class App:
         self.exiting = True
 
 
-def main():
+def main(background=False):
     enable_dpi()
     root = tk.Tk()
-    App(root)
+    if background:
+        root.withdraw()
+    App(root, background)
     root.mainloop()

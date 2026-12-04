@@ -1,6 +1,7 @@
 """Live faction data and validated HOI4 script effects."""
 
 from dataclasses import dataclass, replace
+from decimal import Decimal, InvalidOperation
 import re
 import unicodedata
 
@@ -55,6 +56,12 @@ class Country:
     name: str
     war: bool = False
     player: bool = False
+    government: str = ""
+    elections: bool | None = None
+    subject: bool = False
+    overlord: str = ""
+    autonomy: Decimal | None = None
+    autonomy_level: str = ""
 
 
 @dataclass(frozen=True)
@@ -77,18 +84,27 @@ class Snapshot:
         self.player = players[0] if len(players) == 1 else None
 
 
-def snapshot_effect(token):
+def snapshot_effect(token, ideologies=(), autonomy_levels=()):
     if not TOKEN.fullmatch(token):
         raise ValueError("无效的游戏请求编号。")
 
     def emit(fields):
         return f"log = HFM_{token}_" + fields.replace(" ", "_")
 
+    subject = [
+        emit("S [This.GetTag]"),
+        "overlord = { " + emit("O [Prev.GetTag] [This.GetTag]") + " }",
+        emit("A [This.GetTag] [?autonomy_ratio|3]"),
+        *(branch(f"has_autonomy_state = {level}", emit(f"T [This.GetTag] {level}")) for level in autonomy_levels),
+    ]
     writer = [
         "limit = { exists = yes }",
         emit("C [This.GetTag] [This.GetName]"),
         branch("has_war = yes", emit("W [This.GetTag]")),
         branch("is_ai = no", emit("P [This.GetTag]")),
+        *(branch(f"has_government = {kind}", emit(f"G [This.GetTag] {kind}")) for kind in ideologies),
+        branch("has_elections = yes", emit("E [This.GetTag] 1"), emit("E [This.GetTag] 0")),
+        branch("is_subject = yes", " ".join(subject)),
         branch("is_in_faction = yes", emit("I [This.GetTag]")),
         branch("is_faction_leader = yes", " ".join([
             emit("F [This.GetTag] [This.GetFactionName]"),
@@ -103,6 +119,7 @@ def snapshot_effect(token):
 def parse_snapshot(lines):
     countries, faction_names, members = {}, {}, {}
     wars, players, locks, enrolled = set(), set(), set(), set()
+    subjects, detail = set(), {}
     bridge = False
     for line in lines:
         kind, _, payload = line.partition(" ")
@@ -110,8 +127,15 @@ def parse_snapshot(lines):
             bridge = True
             continue
         first, _, value = payload.partition(" ")
-        if kind in {"C", "F", "M", "W", "P", "L", "I"}:
+        if kind in {"C", "F", "M", "W", "P", "L", "I", "S"}:
             tag(first)
+        if kind in {"G", "E", "O", "A", "T"}:
+            code, _, field = payload.partition("_")
+            tag(code)
+            fields = detail.setdefault(code, {})
+            if kind in fields:
+                raise ValueError("国家详情重复，请刷新后再试。")
+            fields[kind] = field
         if kind == "C":
             if first in countries or not value:
                 raise ValueError("游戏返回了重复或缺失的国家资料。")
@@ -130,6 +154,8 @@ def parse_snapshot(lines):
             locks.add(first)
         elif kind == "I":
             enrolled.add(first)
+        elif kind == "S":
+            subjects.add(first)
     if not countries or len(players) != 1 or not (wars | players) <= countries.keys():
         raise ValueError("无法确认处于本地单人地图，或本局数据未完整返回。")
     if not (members.keys() | locks) <= faction_names.keys():
@@ -143,8 +169,25 @@ def parse_snapshot(lines):
         factions[leader] = Faction(leader, label, tuple(sorted(group)), leader in locks)
     if enrolled != seen:
         raise ValueError("阵营成员快照缺失。请刷新后再操作。")
-    return Snapshot({code: Country(code, label, code in wars, code in players) for code, label in countries.items()},
-                    factions, bridge)
+    result = {}
+    for code, label in countries.items():
+        fields = detail.get(code, {})
+        ratio = None
+        raw = fields.get("A")
+        if raw:
+            try:
+                amount = Decimal(raw)
+                if amount.is_finite() and Decimal(0) <= amount <= Decimal(1):
+                    ratio = amount
+            except InvalidOperation:
+                pass
+        overlord = fields.get("O", "")
+        if overlord not in countries or code not in subjects:
+            overlord = ""
+        result[code] = Country(code, label, code in wars, code in players, fields.get("G", ""),
+                               {"0": False, "1": True}.get(fields.get("E")), code in subjects,
+                               overlord, ratio, fields.get("T", ""))
+    return Snapshot(result, factions, bridge)
 
 
 @dataclass(frozen=True)

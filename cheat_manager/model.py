@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import tempfile
 
+from .i18n import DEFAULT_LANGUAGE, LANGUAGES, translate
+
 
 ONCE, ADJUST, SWITCH, TARGET = "一次性", "补给", "持续开关", "需要目标"
 KINDS = (ONCE, ADJUST, SWITCH, TARGET)
@@ -157,6 +159,7 @@ class Config:
     profiles: dict[str, list[Entry]] = field(default_factory=dict)
     ui_scale: int = DEFAULT_SCALE
     fuel_amount: int = DEFAULT_FUEL
+    language: str = DEFAULT_LANGUAGE
 
     @property
     def profile_names(self):
@@ -195,14 +198,15 @@ def clean_profile_name(value):
     return value
 
 
-def filtered_entries(entries, query, kind=None, checked_only=False):
+def filtered_entries(entries, query, kind=None, checked_only=False, language=DEFAULT_LANGUAGE):
     terms = query.casefold().split()
     for index, item in enumerate(entries):
         if (kind and item.kind != kind) or (checked_only and not item.checked):
             continue
         spec = SPECS.get(item.code)
         labels = (spec.label, *spec.aliases) if spec else ("自定义",)
-        text = " ".join((item.command, item.kind, *labels)).casefold()
+        fields = (item.command, item.kind, *labels)
+        text = " ".join((*fields, *(translate(field, language) for field in fields))).casefold()
         if all(term in text for term in terms):
             yield index, item
 
@@ -243,7 +247,10 @@ def load_config(path):
         fuel = supply_quantity(data.get("fuel_amount", DEFAULT_FUEL))
     except ValueError:
         fuel = DEFAULT_FUEL
-    return Config(loaded, hotkeys, data["console_key"], data["dark"], active, stored, scale, fuel)
+    language = data.get("language", DEFAULT_LANGUAGE)
+    if not isinstance(language, str) or language not in LANGUAGES:
+        language = DEFAULT_LANGUAGE
+    return Config(loaded, hotkeys, data["console_key"], data["dark"], active, stored, scale, fuel, language)
 
 
 def atomic_json(path, data):

@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
+from cheat_manager.factions import decode_record
 from cheat_manager.model import ADJUST, DEFAULT_FUEL, defaults, entry, execution_plan, load_config, save_config
 from cheat_manager.supply import SupplySession, equipment_command, supply_catalog
 
@@ -59,8 +60,8 @@ class SupplyTests(unittest.TestCase):
         console = Mock()
         session = SupplySession(console, Path("ignored"))
         session.player = Mock(return_value="CHI")
-        session.call = Mock(side_effect=[["V 3,074"], ["V 3,211"], ["V 250.000", "M 320.000"],
-                                         ["V 320.000", "M 320.000"], ["V 320.000", "M 320.000"],
+        session.call = Mock(side_effect=[["V 3,074"], ["V 3,211"], ["V 250.000", "CAP 320.000"],
+                                         ["V 320.000", "CAP 320.000"], ["V 320.000", "CAP 320.000"],
                                          ["V 3,211"], RuntimeError("超时")])
         self.assertEqual(session.resupply("137 motorized_equipment_1", False)[0], "已确认")
         self.assertEqual(session.resupply("100000", True)[0], "已确认")
@@ -68,3 +69,25 @@ class SupplyTests(unittest.TestCase):
         self.assertEqual(session.resupply("123 motorized_equipment_1", False)[0], "已发送待核验")
         self.assertEqual([call.args[0] for call in console.submit.call_args_list],
                          ["ae 137 motorized_equipment_1", "fuel 100000", "ae 123 motorized_equipment_1"])
+
+    def test_fuel_capacity_survives_actual_shared_log_decoder(self):
+        console = Mock()
+        session = SupplySession(console, Path("ignored"))
+        session.player = Mock(return_value="CHI")
+        session.transport = "inline"
+        session.receive = Mock(side_effect=[list(map(decode_record, ["V_0.000", "CAP_320.000"])),
+                                            list(map(decode_record, ["V_25.000", "CAP_320.000"]))])
+        self.assertEqual(session.resupply("25000", True)[0], "已确认")
+        self.assertIn("CAP_[?max_fuel_k|3]", session.receive.call_args.args[0][0])
+        console.submit.assert_called_once_with("fuel 25000")
+
+    def test_preflight_distinguishes_missing_capacity_and_zero_capacity_before_writing(self):
+        console = Mock()
+        session = SupplySession(console, Path("ignored"))
+        session.player = Mock(return_value="CHI")
+        session.call = Mock(side_effect=[["V 0.000"], ["V 0.000", "CAP 0.000"], ["DENIED"]])
+        for hint in ("缺少燃油容量", "燃油容量为 0", "目标必须是本地非铁人局的玩家国"):
+            status, detail = session.resupply("25000", True)
+            self.assertEqual(status, "已跳过")
+            self.assertIn(hint, detail)
+        console.submit.assert_not_called()

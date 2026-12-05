@@ -11,6 +11,7 @@ from worldgen.catalog import effective_files
 from .factions import scope
 from .forces import LAND, ForceSession, active_layers, definition_blocks, identity, measure_stock
 from .model import supply_quantity
+from .win32 import Interrupted
 
 
 LOC = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*):\d*\s+"((?:[^"\\]|\\.)*)"', re.M)
@@ -93,20 +94,28 @@ class SupplySession(ForceSession):
             if model:
                 query = measure_stock(model) + " " + emit("V_[?hcm_force_stock|0]")
             else:
-                query = emit("V_[?fuel_k|3]") + " " + emit("M_[?max_fuel_k|3]")
-            return [scope(country, "if = { limit = { is_ai = no is_ironman = no } " + query + " }")]
+                query = emit("V_[?fuel_k|3]") + " " + emit("CAP_[?max_fuel_k|3]")
+            return [scope(country, "if = { limit = { is_ai = no is_ironman = no } " + query
+                          + " } else = { " + emit("DENIED") + " }")]
 
         replies = self.call(statements)
+        if "DENIED" in replies:
+            raise RuntimeError("游戏拒绝读取：目标必须是本地非铁人局的玩家国。")
         metrics = {}
         for reply in replies:
             name, _, field = reply.partition(" ")
-            if name in {"V", "M"} and re.fullmatch(r"-?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,3})?", field):
+            if name in {"V", "CAP"}:
                 if name in metrics:
                     raise RuntimeError("游戏返回重复库存数值。")
+                field = field.strip()
+                if not re.fullmatch(r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,3})?", field):
+                    raise RuntimeError("游戏返回无法识别的库存数值。")
                 metrics[name] = Decimal(field.replace(",", "")) * (1 if model else 1000)
-        if set(metrics) != ({"V"} if model else {"V", "M"}) or (not model and metrics["M"] <= 0):
-            raise RuntimeError("未读取到库存。请确认已进入本地非铁人存档，并让游戏保持暂停。")
-        return metrics["V"], metrics.get("M")
+        if "V" not in metrics:
+            raise RuntimeError("游戏回执缺少当前库存数值。")
+        if not model and "CAP" not in metrics:
+            raise RuntimeError("游戏回执缺少燃油容量。")
+        return metrics["V"], metrics.get("CAP")
 
     def resupply(self, params, fuel):
         if fuel:
@@ -118,12 +127,25 @@ class SupplySession(ForceSession):
             if not identity(model):
                 raise ValueError("指定装备需要填写数量和一个型号 ID。")
             command = f"ae {amount} {model}"
-        country = self.player()
-        before, maximum = self.stock(country, model)
+        try:
+            country = self.player()
+            before, maximum = self.stock(country, model)
+        except Interrupted:
+            raise
+        except (OSError, RuntimeError, ValueError) as error:
+            return "已跳过", f"补给前读取失败，未发送。{error}"
         caption = f"{country} · {model or '燃油'}"
+        if maximum == 0:
+            return "已跳过", "当前玩家国的燃油容量为 0。"
         if maximum is not None and before >= maximum:
             return "已跳过", f"{caption}已满（{before:,.0f}），无需补充。"
-        self.console.submit(command)
+        submissions = getattr(self.console, "submissions", 0)
+        try:
+            self.console.submit(command)
+        except (OSError, RuntimeError, ValueError) as error:
+            if getattr(self.console, "submissions", 0) != submissions:
+                return "已发送待核验", f"已尝试提交，回执中断。{error}"
+            raise
         try:
             after, _ = self.stock(country, model)
         except (OSError, RuntimeError, ValueError) as error:

@@ -22,7 +22,7 @@ def installed():
     executable = game / "hoi4.exe"
     document = game / "documentation/console_commands_documentation.md"
     text = document.read_text(encoding="utf-8-sig")
-    section = text.split("## All Tweakable Variables", 1)[0]
+    section, _, tweaks = text.partition("## All Tweakable Variables")
     commands = {}
     for match in re.finditer(r"(?m)^## ([^\n]+)\n([\s\S]*?)(?=^## |\Z)", section):
         name, body = match.groups()
@@ -30,6 +30,10 @@ def installed():
         registration = {"name": name, "body": body.strip()}
         for alias in [name, *(aliases[1].split(",") if aliases else [])]:
             commands[alias.strip().casefold()] = registration
+    if ("force enabled" in tweaks and "force disabled by using zero" in tweaks):
+        for match in re.finditer(r"(?m)^## ([^\n]+)\n\* Type: Boolean\n(?!\* Not available)", tweaks):
+            name = match[1]
+            commands[name.casefold()] = {"name": name, "absolute_boolean": True}
     checks = []
     for spec in PRESETS:
         name = spec.name.split()[0]

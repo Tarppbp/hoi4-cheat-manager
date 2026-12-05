@@ -20,7 +20,7 @@ from .model import (ACTIONS, ADJUST, CONSOLE_KEYS, DATA, DEFAULT_PROFILE, KINDS,
                     TARGET, UI_SCALES, defaults, entry, execution_plan, filtered_entries, load_config, save_config,
                     supply_quantity, validate_hotkeys)
 from .progress_ui import ExecutionOverlay
-from .runner import run
+from .runner import CommandResult, execution_rows, run
 from .supply import equipment_command, fuel_command, supply_catalog
 from .win32 import (FocusHandoff, GameInput, HotkeyListener, Interrupted, NativeSwitches, controls_released, enable_dpi,
                     find_game, wait_modifiers)
@@ -84,6 +84,8 @@ class App:
         self.session = None
         self.inventory = None
         self.notes = []
+        self.latest_results = {}
+        self.results_outcome = ""
         self.selected = None
         try:
             self.config = load_config(self.path)
@@ -361,6 +363,9 @@ class App:
         self.arm_label()
         self.status_line = ttk.Frame(body)
         self.status_line.pack(side="bottom", fill="x", pady=(5, 0))
+        self.result_button = ttk.Button(self.status_line, command=self.show_results)
+        self.result_button.pack(side="right", padx=(8, 0))
+        self.refresh_result_button()
         ttk.Label(self.status_line, textvariable=self.status, style="Muted.TLabel", font=self.face(18),
                   anchor="w").pack(side="left", fill="x", expand=True)
         self.log_panel = ttk.Frame(body, style="Panel.TFrame", padding=(10, 6))
@@ -373,6 +378,52 @@ class App:
         self.log_box.pack(fill="x", expand=True)
         self.show_log()
         self.draw_log()
+
+    def refresh_result_button(self):
+        self.result_button.configure(text=self.tr("本次执行结果"))
+        ready = self.latest_results and self.results_outcome != "正在执行…"
+        self.result_button.state(["!disabled" if ready else "disabled"])
+
+    def show_results(self):
+        window, form = self.dialog("本次执行结果")
+        window.resizable(True, True)
+        form.columnconfigure(0, weight=1)
+        form.columnconfigure(1, weight=0)
+        form.rowconfigure(1, weight=1)
+        width = min(self.px(590), self.root.winfo_screenwidth() - 100)
+        ttk.Label(form, text=self.tr(self.results_outcome), justify="left",
+                  wraplength=width).grid(row=0, columnspan=2, sticky="w", pady=(0, 8))
+        table = ttk.Treeview(form, columns=("command", "status"), show="headings", height=9, selectmode="browse")
+        for column, title, size in (("command", "指令", .61), ("status", "结果", .39)):
+            table.heading(column, text=self.tr(title))
+            table.column(column, width=round(width * size))
+        table.grid(row=1, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(form, command=table.yview)
+        scroll.grid(row=1, column=1, sticky="ns")
+        table.configure(yscrollcommand=scroll.set)
+        palette = COLORS[self.config.dark]
+        for status in ("已发送待核验", "游戏报错"):
+            table.tag_configure(status, foreground=palette["warning"])
+        details = tk.StringVar(master=window)
+        ttk.Label(form, textvariable=details, justify="left", wraplength=width).grid(
+            row=2, columnspan=2, sticky="w", pady=(10, 0))
+        ttk.Button(form, text=self.tr("关闭"), command=window.destroy).grid(row=3, columnspan=2, sticky="e", pady=(8, 0))
+        rows = tuple(self.latest_results.values())
+        for index, item in enumerate(rows):
+            table.insert("", "end", iid=str(index), values=(item.command, self.tr(item.status)), tags=(item.status,))
+
+        def select(_=None):
+            if table.selection():
+                details.set(self.tr(rows[int(table.selection()[0])].detail))
+
+        table.bind("<<TreeviewSelect>>", select)
+        if rows:
+            first = next((index for index, item in enumerate(rows) if item.status != "已确认"), 0)
+            table.selection_set(str(first))
+            table.focus(str(first))
+            table.see(str(first))
+            select()
+        table.focus_set()
 
     def show_log(self):
         self.log_toggle.configure(text=self.tr("收起记录" if self.log_visible else "执行记录"))
@@ -828,6 +879,11 @@ class App:
         self.dialog_actions(window, form, 2, begin, label="确认执行")
 
     def queue_cheat(self, action, game, config, *, from_panel=False):
+        managed = self.managed if self.session == (game.pid, game.hwnd) else set()
+        self.latest_results = {command: CommandResult(command, "未执行", "本次尚无此指令的执行记录。")
+                               for command in execution_rows(config.entries, action, managed)}
+        self.results_outcome = "正在执行…"
+        self.refresh_result_button()
         self.listener.execution_pending = True
         self.cheat_pending = (action, game, config, FocusHandoff(time.monotonic() + 8))
         self.overlay.begin(game, CHEAT_BUTTONS[action])
@@ -1044,6 +1100,9 @@ class App:
             def progress(detail, index, total):
                 self.events.put(("cheat_progress", (detail, index, total)))
 
+            def on_result(row):
+                self.events.put(("command_result", row))
+
             outcome = "执行中断 · 可查看执行记录"
             failed = True
             try:
@@ -1058,7 +1117,7 @@ class App:
                 try:
                     with Console(keyboard, source, ocr, CONSOLE_KEYS[config.console_key], inventory["version"],
                                  NativeSwitches(game), profile) as console:
-                        outcome = run(console, config.entries, action, self.managed, inventory["commands"], log, progress)
+                        outcome = run(console, config.entries, action, self.managed, inventory["commands"], log, progress, on_result)
                     failed = False
                 finally:
                     ocr.close()
@@ -1161,10 +1220,14 @@ class App:
                         self.status.set("未识别到游戏安装")
                 elif kind == "cheat_progress":
                     self.overlay.update(*data)
+                elif kind == "command_result":
+                    self.latest_results[data.command] = data
                 elif kind == "idle":
                     self.busy = False
                     self.listener.execution_pending = False
                     outcome, failed = data
+                    self.results_outcome = outcome
+                    self.refresh_result_button()
                     self.status.set(outcome)
                     self.overlay.finish(outcome, failed)
                 elif kind == "equipment_catalog":
@@ -1214,6 +1277,8 @@ class App:
                     else:
                         note = "未发送：游戏窗口未能稳定回到前台。"
                     self.status.set(note)
+                    self.results_outcome = note
+                    self.refresh_result_button()
                     self.record(note)
                     self.overlay.finish(note, failed=True)
                     if self.root.state() == "iconic":

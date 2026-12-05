@@ -2,13 +2,26 @@
 
 import re
 from collections import Counter
+from dataclasses import dataclass
 
-from .console import confirmed_focus, leader_selected, result_label
+from .console import BatchInterrupted, command_error, confirmed_focus, leader_selected, result_label
 from .model import ONCE, ADJUST, SWITCH, TARGET, NATIVE_SWITCHES, SPECS, execution_plan, focus_keys
 from .supply import SupplySession
 
 
-def run(console, entries, action, managed, commands, log, progress=None):
+@dataclass(frozen=True)
+class CommandResult:
+    command: str
+    status: str
+    detail: str
+
+
+def execution_rows(entries, action, managed):
+    return tuple(dict.fromkeys(name for item in execution_plan(entries, action, managed)
+                               for name in (focus_keys(item) if item.kind == SWITCH else ()) or (item.command,)))
+
+
+def run(console, entries, action, managed, commands, log, progress=None, on_result=None):
     pending = []
     seen_focus = set()
     research_verified = True
@@ -18,13 +31,28 @@ def run(console, entries, action, managed, commands, log, progress=None):
     def report(command, status, detail):
         results[status] += 1
         log(f"{command} · {detail}")
+        if on_result:
+            on_result(CommandResult(command, status, detail))
+
+    def request(command, expect=None, *, timeout=2.0, label=None):
+        before = getattr(console, "submissions", 0)
+        try:
+            return console.request(command, expect, timeout=timeout)
+        except (OSError, RuntimeError, ValueError) as error:
+            if getattr(console, "submissions", 0) != before:
+                report(label or command, "已发送待核验", f"已尝试提交，回执中断。{error}")
+            raise
 
     def flush():
         if pending:
-            receipts = console.batch(pending, log) or ()
-            failed = sum(result.startswith("游戏报错") for _, result in receipts)
-            results["游戏报错"] += failed
-            results["已发送待核验"] += len(pending) - failed
+            try:
+                receipts = console.batch(pending, log) or [(command, "已发送（效果待游戏确认）") for command in pending]
+            except BatchInterrupted as error:
+                for command, detail in error.receipts:
+                    report(command, status_for(detail), detail)
+                raise
+            for command, detail in receipts:
+                report(command, status_for(detail), detail)
             pending.clear()
 
     plan = execution_plan(entries, action, managed)
@@ -33,20 +61,27 @@ def run(console, entries, action, managed, commands, log, progress=None):
             progress(f"正在处理 {item.command}", index - len(pending), len(plan))
         if item.kind in (ONCE, ADJUST):
             registration = commands.get(item.code)
-            if not registration:
+            research = item.canonical in {"research", "sp_research_all"}
+            if registration is None:
+                if research:
+                    research_verified = False
                 report(item.command, "已跳过", "安装文档未登记，跳过。")
                 continue
             if item.code not in SPECS and not safe_custom(registration):
                 report(item.command, "已跳过", "无法确认是一次性指令，跳过。")
                 continue
-            if item.canonical in {"research", "sp_research_all"}:
-                expected = ("researched all special projects" if item.canonical == "sp_research_all"
-                            else "instant researched all" if item.params.casefold() == "all"
-                            else "instant researched ")
-                reply = console.request(item.command, lambda lines: any(expected in line for line in lines), timeout=5)
-                research_verified = bool(reply) and research_verified
-                report(item.command, "已确认" if reply else "已发送待核验",
-                       "游戏确认已完成。" if reply else "未读到完成回执。")
+            if research:
+                flush()
+                confirm = lambda lines: research_receipt(item, lines)
+                reply = request(item.command, confirm, timeout=5)
+                verified = confirm(reply)
+                research_verified = verified and research_verified
+                if verified:
+                    report(item.command, "已确认", "游戏确认已完成。")
+                elif command_error(reply):
+                    report(item.command, "游戏报错", result_label(reply))
+                else:
+                    report(item.command, "已发送待核验", "未读到完成回执。")
                 continue
             if item.canonical == "ale" and not research_verified:
                 report(item.command, "已跳过", "所选科技未确认完成，跳过装备补给。")
@@ -66,7 +101,7 @@ def run(console, entries, action, managed, commands, log, progress=None):
         elif item.kind == SWITCH:
             if item.canonical in NATIVE_SWITCHES:
                 flush()
-                confirmed = native_switch(console, item, action != "off", managed, report)
+                confirmed = native_switch(console, item, action != "off", managed, report, request)
                 if item.canonical == "tp":
                     map_ready = confirmed and action != "off"
                 continue
@@ -80,20 +115,25 @@ def run(console, entries, action, managed, commands, log, progress=None):
                 if name in seen_focus:
                     continue
                 seen_focus.add(name)
-                # Record any attempted setter so F9 can explicitly turn it off even after a missing receipt.
+                if not commands.get(name.casefold(), {}).get("absolute_boolean"):
+                    report(name, "已跳过", "当前版本无法确认支持绝对设置，状态未知。")
+                    continue
+                # This documented setter accepts an absolute value even when a previous receipt was unreadable.
                 if enabled:
                     managed.add(name)
-                output = console.request(f"{name} {int(enabled)}",
-                                         lambda lines: confirmed_focus(lines, name, enabled))
-                if output:
+                output = request(f"{name} {int(enabled)}",
+                                 lambda lines: confirmed_focus(lines, name, enabled), label=name)
+                if confirmed_focus(output, name, enabled) and not command_error(output):
                     report(name, "已确认", f"游戏确认已{'开启' if enabled else '关闭'}。")
                     if not enabled:
                         managed.discard(name)
+                elif command_error(output):
+                    report(name, "游戏报错", result_label(output))
                 else:
                     report(name, "已发送待核验", "未读到设置回执，状态未知。")
         elif item.kind == TARGET:
             flush()
-            targeted(console, item, report)
+            targeted(console, item, report, request)
     flush()
     if progress:
         progress("正在关闭控制台并整理结果…", len(plan), len(plan))
@@ -103,7 +143,23 @@ def run(console, entries, action, managed, commands, log, progress=None):
     return summary or "本次没有符合条件的指令。"
 
 
-def native_switch(console, item, enabled, managed, report):
+def status_for(detail):
+    return "游戏报错" if detail.startswith("游戏报错") else "已发送待核验"
+
+
+def research_receipt(item, lines):
+    if command_error(lines):
+        return False
+    if item.canonical == "sp_research_all":
+        pattern = r"researched all special projects|all special projects (?:have been )?researched"
+    elif item.params.casefold() == "all":
+        pattern = r"instant(?:ly)? researched all|all technolog(?:y|ies) (?:have been )?researched"
+    else:
+        pattern = r"instant(?:ly)? researched "
+    return any(re.search(pattern, line) for line in lines)
+
+
+def native_switch(console, item, enabled, managed, report, request):
     name = item.canonical
     if item.params:
         report(item.command, "已跳过", "持续开关使用原生无参数指令，跳过。")
@@ -115,7 +171,7 @@ def native_switch(console, item, enabled, managed, report):
     if before != enabled:
         if enabled:
             managed.add(name)
-        output = console.request(item.command, lambda _: console.switch_state(name) is enabled, timeout=3)
+        output = request(item.command, lambda _: console.switch_state(name) is enabled, timeout=3)
         if console.switch_state(name) is not enabled:
             detail = result_label(output)
             report(item.command, "游戏报错" if detail.startswith("游戏报错") else "已发送待核验",
@@ -140,7 +196,7 @@ def safe_custom(registration):
                           r"|\bmultiplayer|\bsavegame\b|\brestart|\bfile\b", description))
 
 
-def targeted(console, item, report):
+def targeted(console, item, report, request):
     if item.canonical == "tp" and not re.fullmatch(r"[1-9]\d{0,8}", item.params):
         report(item.command, "已跳过", "省份 ID 无效，跳过。")
         return
@@ -150,9 +206,9 @@ def targeted(console, item, report):
     if item.canonical not in {"tp", "gain_xp"}:
         report(item.command, "已跳过", "当前版本没有目标验证方式，跳过。")
         return
-    if item.canonical == "gain_xp" and not console.request("list_leader_modifiers", leader_selected, timeout=2.4):
+    if item.canonical == "gain_xp" and not leader_selected(console.request("list_leader_modifiers", leader_selected, timeout=2.4)):
         report(item.command, "已跳过", "未验证到唯一有效的陆军将领，跳过。")
         return
-    output = console.request(item.command)
+    output = request(item.command)
     detail = result_label(output)
     report(item.command, "游戏报错" if detail.startswith("游戏报错") else "已发送待核验", f"{detail}。")

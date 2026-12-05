@@ -117,6 +117,7 @@ class ConsoleTest(unittest.TestCase):
         config.entries += [entry("Focus.AutoComplete", SWITCH), entry("fa", SWITCH), entry("freefocuses", SWITCH)]
         commands = {item.code: {} for item in config.entries}
         registration = {key: dict(name=key) for key in commands}
+        registration.update((name.casefold(), {"absolute_boolean": True}) for name in FOCUS)
         managed = set()
         for _ in range(2):
             console = FakeConsole()
@@ -131,6 +132,14 @@ class ConsoleTest(unittest.TestCase):
         run(console, [], "off", managed, registration, lambda _: None)
         self.assertCountEqual(console.sent, [name + " 0" for name in FOCUS])
         self.assertFalse(managed)
+
+    def test_focus_never_sends_an_unverified_setter(self):
+        from cheat_manager.runner import run
+        console = FakeConsole()
+        rows = []
+        run(console, [entry("ff", SWITCH)], "all", set(), {}, lambda _: None, on_result=rows.append)
+        self.assertEqual(console.sent, [])
+        self.assertEqual([(row.command, row.status) for row in rows], [(name, "已跳过") for name in FOCUS])
 
     def test_target_needs_one_verified_leader(self):
         from cheat_manager.runner import run
@@ -178,14 +187,29 @@ class ConsoleTest(unittest.TestCase):
         self.assertFalse(handoff.observe(12, True, True, 3))
 
     def test_advanced_equipment_requires_selected_research_receipt(self):
-        from cheat_manager.runner import run
+        from cheat_manager.runner import execution_rows, run
         console = FakeConsole(research=False)
         entries = [entry("ale 12", ADJUST), entry("research all", ONCE), entry("sp_research_all", ONCE)]
         commands = {item.code: dict(name=item.code) for item in entries}
         notes = []
-        run(console, entries, "all", set(), commands, notes.append)
+        results = []
+        run(console, entries, "all", set(), commands, notes.append, on_result=results.append)
         self.assertEqual(console.sent, ["research all", "sp_research_all"])
         self.assertTrue(any("跳过装备补给" in line for line in notes))
+        self.assertEqual([item.command for item in results], list(execution_rows(entries, "all", set())))
+        self.assertEqual([item.status for item in results], ["已发送待核验", "已发送待核验", "已跳过"])
+
+    def test_explicit_research_error_blocks_equipment_and_keeps_engine_message(self):
+        from cheat_manager.runner import run
+        console = FakeConsole()
+        console.request = Mock(return_value=["unknown command: sp_research_all"])
+        results = []
+        entries = [entry("ale 12", ADJUST), entry("sp_research_all", ONCE)]
+        run(console, entries, "all", set(), {"ale": {}, "sp_research_all": {}}, lambda _: None,
+            on_result=results.append)
+        self.assertEqual([item.status for item in results], ["游戏报错", "已跳过"])
+        self.assertIn("unknown command: sp_research_all", results[0].detail)
+        console.request.assert_called_once()
 
     def test_run_fallback_or_no_retry_after_real_submission(self):
         from cheat_manager.console import Console
@@ -193,7 +217,8 @@ class ConsoleTest(unittest.TestCase):
         for probe, receipt, expected in [(False, False, 2), (True, False, 0), (True, True, 0)]:
             console = Console.__new__(Console)
             console.probe = None
-            console.run_file = Mock(side_effect=[["read-only result"] if probe else [], ["end"] if receipt else []])
+            console.run_file = Mock(side_effect=[["enable freely activating any focuses"] if probe else [],
+                                                 ["lists leader and unit modifiers"] if receipt else []])
             console.request = Mock(return_value=[])
             console.alive = Mock(return_value=True)
             notes = []
@@ -212,12 +237,17 @@ class ConsoleTest(unittest.TestCase):
         latest = new_lines(before, before[1:] + ["[ focus.autocomplete ] disabled"])
         self.assertTrue(confirmed_focus(latest, "Focus.AutoComplete", False))
         self.assertFalse(confirmed_focus(latest, "Focus.AutoComplete", True))
+        self.assertFalse(confirmed_focus(["focus.autocomplete 1"], "Focus.AutoComplete", True))
+        self.assertTrue(confirmed_focus(["[focus.lgnoreprerequisites] enabled"], "Focus.IgnorePrerequisites", True))
+        self.assertTrue(confirmed_focus(["[focus.lgnoreprerequisitesl disabied"], "Focus.IgnorePrerequisites", False))
         self.assertEqual(new_lines(before, ["unrelated screen"]), [])
 
     def test_version_ocr_and_game_mode_block(self):
         from cheat_manager.console import latest_version, version_seen
         self.assertTrue(version_seen(["operation postern vl .20.1 0"], "1.20.1.0"))
         self.assertTrue(version_seen(["current version is: operation postern vl .20.1 .o.ofd1"], "1.20.1.0"))
+        self.assertTrue(version_seen(['current version is. operation postern v" .20.1 .o-ofd1 (37bc)'], "1.20.1.0"))
+        self.assertFalse(version_seen(['current version is. operation postern v" .20.1 .o1-ofd1'], "1.20.1.0"))
         self.assertFalse(version_seen(["current version is: operation postern vl .20.2 .o.ofd1"], "1.20.1.0"))
         repeated = ["unknown command", "• version", "current version is: operation postern vl .20.1 .o.ofd1",
                     "build timestamp: nov 25 2026"]
@@ -227,6 +257,25 @@ class ConsoleTest(unittest.TestCase):
         self.assertFalse(version_seen(["operation postern v1.20.2.0"], "1.20.1.0"))
         self.assertFalse(version_seen(["console not available in multiplayer or ironman mode.", "v1.20.1.0"],
                                       "1.20.1.0"))
+
+    def test_console_prefers_unicode_and_requires_a_verified_physical_fallback(self):
+        from cheat_manager.console import Console
+        for response, verified in [(["current version is: v1.20.1.0"], True), ([], False)]:
+            console = Console.__new__(Console)
+            console.input, console.key, console.version = Mock(), (0, 0xC0), "1.20.1.0"
+            console.frame = Mock(return_value=(None, None))
+            console.expect_frame = Mock()
+            console.read = Mock(return_value=[])
+            console.request = Mock(side_effect=[response, ["current version is: v1.20.1.0"]])
+            console.physical_input_verified = Mock(return_value=False)
+            if verified:
+                self.assertIs(console.__enter__(), console)
+                self.assertFalse(console.input.physical)
+                console.physical_input_verified.assert_not_called()
+            else:
+                with self.assertRaisesRegex(RuntimeError, "输入法"):
+                    console.__enter__()
+                console.physical_input_verified.assert_called_once()
 
     def test_global_shortcut_is_forwarded_outside_game(self):
         from cheat_manager.win32 import HotkeyListener, KeyEvent

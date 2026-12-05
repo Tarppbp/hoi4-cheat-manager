@@ -91,6 +91,32 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 请进入本地单人游戏，再从主界面重新打开阵营管理。	Enter a local single-player game and reopen Countries & factions.
 收起记录	Hide log
 执行记录	Activity log
+本次执行结果	Last run results
+指令	Command
+结果	Result
+未执行	Not run
+本次尚无此指令的执行记录。	This command has no execution record in the current run.
+正在执行…	Running…
+批处理结束，单项效果待核验。	Batch finished. Individual effects remain unverified.
+已尝试提交批处理，单项效果待核验。	Batch submission attempted. Individual effects remain unverified.
+批处理显示游戏报错，无法定位单项。	The batch produced a game error that could not be matched to a command.
+已尝试提交批处理，未看到结束回执。为避免重复发放，本次停止。	Batch submission attempted. Completion was unverified, so the run stopped to avoid duplicate effects.
+游戏报错，请查看控制台：{0}	Game error: {0}
+已尝试提交，回执中断。	Submission attempted. Response interrupted.
+已尝试提交，回执中断。{0}	Submission attempted. Response interrupted. {0}
+补给前读取失败，未发送。{0}	Supply check failed before submission. {0}
+游戏拒绝读取：目标必须是本地非铁人局的玩家国。	The game rejected the read. The target must be the player country in a local non-Ironman game.
+游戏回执缺少当前库存数值。	The game response lacked the current stockpile quantity.
+游戏回执缺少燃油容量。	The game response lacked fuel capacity.
+游戏返回重复库存数值。	The game returned duplicate stockpile values.
+游戏返回无法识别的库存数值。	The game returned an unrecognized stockpile value.
+当前玩家国的燃油容量为 0。	The player country's fuel capacity is zero.
+安装文档未登记，跳过。	Skipped. The installed game documentation does not list this command.
+未读到完成回执。	No completion response was read.
+所选科技未确认完成，跳过装备补给。	Equipment refill skipped because the selected research was unconfirmed.
+当前版本无法确认支持绝对设置，状态未知。	This build's explicit on/off support is unverified. The setting is unknown.
+已发送一次，回读失败。{0}	Sent once. Readback failed. {0}
+无法确认当前输入法能完整输入控制台指令，请切换到英文键盘再试。	Console input could not be verified with this input method. Switch to an English keyboard and try again.
 快捷键暂不可用	Hotkeys are unavailable
 请检查本机游戏识别与执行记录。	Check game detection and the activity log.
 确认当前会话	Confirm game session

@@ -7,6 +7,7 @@ from pathlib import Path
 import os
 import queue
 import re
+import secrets
 import subprocess
 import tempfile
 import threading
@@ -14,6 +15,12 @@ import time
 
 from .model import DATA
 from .win32 import Interrupted
+
+
+class BatchInterrupted(Interrupted):
+    def __init__(self, message, receipts):
+        super().__init__(message)
+        self.receipts = tuple(receipts)
 
 
 class OCR:
@@ -137,7 +144,7 @@ class ConsoleImage:
         scale = template[2]
         left = max(0, round(x - 18 * scale))
         return (left, min(h - 1, y + round(65 * scale)),
-                min(w, left + round(514 * scale)), min(h, y + round(420 * scale)))
+                min(w, left + round(478 * scale)), min(h, y + round(392 * scale)))
 
 
 class Console:
@@ -151,6 +158,7 @@ class Console:
         self.probe = None
         self.switches = switches
         self.profile = profile
+        self.submissions = 0
 
     def switch_state(self, name):
         self.input.guard()
@@ -181,15 +189,38 @@ class Console:
             def can_read(lines):
                 return version_seen(lines, self.version)
 
-            self.input.physical = True
-            if not self.request("version", can_read, timeout=1.5) and not latest_version(self.read(), self.version):
-                self.input.physical = False
-                if not self.request("version", can_read) and not latest_version(self.read(), self.version):
+            # Unicode input does not depend on the user's active IME or keyboard layout.
+            self.input.physical = False
+            if not can_read(self.request("version", can_read)) and not latest_version(self.read(), self.version):
+                self.input.physical = True
+                if not can_read(self.request("version", can_read)) and not latest_version(self.read(), self.version):
                     raise RuntimeError("无法从游戏控制台确认当前版本和本地会话。")
+                if not self.physical_input_verified():
+                    raise RuntimeError("无法确认当前输入法能完整输入控制台指令，请切换到英文键盘再试。")
         except BaseException:
             self.__exit__()
             raise
         return self
+
+    def physical_input_verified(self):
+        if not self.profile:
+            return False
+        marker = f"HCM_INPUT_{secrets.token_hex(8)}".encode("ascii")
+        try:
+            with (self.profile / "logs/game.log").open("rb") as log:
+                log.seek(0, 2)
+                self.submit(f"eval_effect log = {marker.decode('ascii')}")
+                end = time.monotonic() + 2.5
+                tail = b""
+                while time.monotonic() < end:
+                    self.input.guard()
+                    tail += log.read()
+                    if marker in tail:
+                        return True
+                    time.sleep(.1)
+        except OSError:
+            return False
+        return False
 
     def __exit__(self, *_):
         if self.opened and self.input.window.active():
@@ -220,14 +251,18 @@ class Console:
             time.sleep(.14)
             current = self.read()
             fresh = new_lines(previous, current)
-            if expect is None or expect(fresh) or time.monotonic() >= delay:
-                return fresh if expect is None else (fresh if expect(fresh) else [])
+            if command_error(fresh) or (expect(fresh) if expect else fresh):
+                return fresh
+            if time.monotonic() >= delay:
+                return []
 
     def submit(self, command, check_frame=True):
         if check_frame and not self.alive():
             raise Interrupted("控制台已关闭，未发送命令。")
         self.input.text(command)
         time.sleep(.10)
+        self.input.guard()
+        self.submissions += 1
         self.input.tap(0x0D)
 
     def alive(self):
@@ -236,31 +271,43 @@ class Console:
     def batch(self, commands, on_send):
         # Probe with read-only help through the same path format as a real batch.
         if self.probe is None:
-            self.probe = self.run_file(["help freefocuses"], lambda lines: any(
-                "freely activating any focuses" in line for line in lines), 2.0)
+            def probe_reply(lines):
+                return any("freely activating any focuses" in line for line in lines) and not command_error(lines)
+
+            self.probe = probe_reply(self.run_file(["help freefocuses"], probe_reply, 2.0))
             on_send("游戏原生 run 已回应探测。" if self.probe else
                     "原生 run 未确认，本次改用控制台逐条发送。")
         if not self.probe:
             receipts = []
             for command in commands:
-                if not self.alive():
-                    raise Interrupted("控制台已关闭，余下命令已停止。")
-                output = self.request(command)
+                before = getattr(self, "submissions", 0)
+                try:
+                    if not self.alive():
+                        raise Interrupted("控制台已关闭，余下命令已停止。")
+                    output = self.request(command)
+                except (Interrupted, OSError, RuntimeError) as error:
+                    if getattr(self, "submissions", 0) != before:
+                        receipts.append((command, "已尝试提交，回执中断。"))
+                    raise BatchInterrupted(str(error), receipts) from error
                 result = result_label(output)
                 receipts.append((command, result))
-                on_send(f"{command} · {result}")
-                if command.split()[0].casefold() in {"research", "sp_research_all", "sp_ra"} and result.startswith("游戏报错"):
-                    raise Interrupted("科技指令出现游戏报错，后续装备补给已停止。")
             return receipts
         marker = "help list_leader_modifiers"
         def confirmed(lines):
             return any("leader and unit modifiers" in line for line in lines)
-        output = self.run_file([*commands, marker], confirmed, 7.0)
-        if not output:
-            raise Interrupted("已尝试提交批处理，未看到结束回执。为避免重复发放，本次停止。")
-        on_send(f"原生批处理已到达结束回执（{len(commands)} 条）：{' / '.join(commands)}")
-        if result_label(output).startswith("游戏报错"):
-            raise Interrupted("批处理显示游戏报错，已停止发送余下命令。")
+        before = getattr(self, "submissions", 0)
+        unknown = [(command, "已尝试提交批处理，单项效果待核验。") for command in commands]
+        try:
+            output = self.run_file([*commands, marker], confirmed, 7.0)
+        except (Interrupted, OSError, RuntimeError) as error:
+            attempted = getattr(self, "submissions", 0) != before
+            raise BatchInterrupted(str(error), unknown if attempted else ()) from error
+        if command_error(output):
+            raise BatchInterrupted("批处理显示游戏报错，无法定位单项。", unknown)
+        if not confirmed(output):
+            raise BatchInterrupted("已尝试提交批处理，未看到结束回执。为避免重复发放，本次停止。", unknown)
+        on_send(f"原生批处理已到达结束回执（{len(commands)} 条）。")
+        return [(command, "批处理结束，单项效果待核验。") for command in commands]
 
     def run_file(self, commands, expect, timeout):
         directory = self.profile or DATA / "batches"
@@ -280,23 +327,27 @@ class Console:
 
 
 def result_label(lines):
-    if any(re.search(r"unknown command|invalid argument|not available|please specify|no valid|invalid province", line)
-           for line in lines):
-        return "游戏报错，请查看控制台"
+    if error := command_error(lines):
+        return f"游戏报错，请查看控制台：{error}"
     return "已发送（效果待游戏确认）"
+
+
+def command_error(lines):
+    return next((line for line in lines if re.search(
+        r"unknown command|invalid argument|not available|please specify|no valid|invalid province", line)), "")
 
 
 def version_seen(lines, version):
     if any("console not available" in line for line in lines):
         return False
-    expected = version.replace(".", "")
     for line in lines:
-        if version in line.replace(" ", ""):
-            return True
-        # On the game's small console font Windows OCR can read 1 as l and 0 as o.
-        match = re.search(r"\bv(?:ersion\s*[:=]?)?\s*([0-9lo. ]{6,})", line)
-        if match and re.sub(r"[. ]", "", match[1]).replace("l", "1").replace("o", "0").startswith(expected):
-            return True
+        # Windows OCR sometimes reads the leading 1 as a quote and a dot as a space.
+        match = re.search(r'\bv(?:ersion\s*[:=]?)?\s*([0-9loi"|]+(?:(?:\s*\.\s*|\s+)[0-9loi"|]+){3})', line)
+        if match:
+            digits = match[1].translate(str.maketrans('lio"|', '11011'))
+            components = re.split(r"\s*\.\s*|\s+", digits)
+            if ".".join(components) == version:
+                return True
     return False
 
 
@@ -317,7 +368,16 @@ def confirmed_focus(lines, name, enabled):
     state = "enabled" if enabled else "disabled"
     for line in lines:
         clean = re.sub(r"[^a-z]", "", line)
-        if clean == key + state:
+        explicit = re.sub(r"[^a-z0-9:=]", "", line)
+        if key == "focusignoreprerequisites":
+            clean = clean.replace("focuslgnoreprerequisites", key, 1)
+            explicit = explicit.replace("focuslgnoreprerequisites", key, 1)
+        # A right bracket can be recognized as a lowercase L at some interface scales.
+        state_words = (state,) if enabled else (state, "disabied")
+        if any(clean == key + ending + word for ending in ("", "l") for word in state_words):
+            return True
+        if any(explicit == key + separator + value for separator in ("=", ":")
+               for value in (("1", "true") if enabled else ("0", "false"))):
             return True
     return False
 

@@ -2,6 +2,8 @@
 
 [Download for Windows x64](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [简体中文](../README.md)
 
+Microsoft Defender scanned the v0.1.4 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v0.1.4/HOI4-Cheat-Manager-v0.1.4-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v0.1.4)
+
 ![English desktop interface](main-window-en.png)
 
 1. Extract the full ZIP. Run `HOI4 Cheat Manager.exe` from the extracted folder and keep `_internal` beside it.

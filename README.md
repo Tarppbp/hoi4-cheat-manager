@@ -4,6 +4,8 @@
 
 [下载 Windows x64 便携版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
 
+Microsoft Defender 已扫描 v0.1.4 的 Windows x64 ZIP 及全部解压文件，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v0.1.4/HOI4-Cheat-Manager-v0.1.4-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v0.1.4)
+
 [English guide](docs/README.en.md)
 
 ![简体中文主界面，含语言切换和作弊列表](docs/main-window.png)

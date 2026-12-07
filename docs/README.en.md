@@ -2,7 +2,7 @@
 
 [Download for Windows x64](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [简体中文](../README.md)
 
-Microsoft Defender scanned the v0.1.4 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v0.1.4/HOI4-Cheat-Manager-v0.1.4-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v0.1.4)
+Microsoft Defender scanned the v0.1.5 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v0.1.5/HOI4-Cheat-Manager-v0.1.5-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v0.1.5)
 
 ![English desktop interface](main-window-en.png)
 
@@ -10,7 +10,9 @@ Microsoft Defender scanned the v0.1.4 Windows x64 ZIP and its extracted contents
 2. Open and pause a local, single-player non-Ironman game. Press **F6** in-game to open the manager. Use **Language** at the top right to switch between English and 简体中文. The choice is saved. Game and mod names keep the language supplied by the game.
 3. Select the cheats you want and press **Run selected**. Review the commands and their parameters, then choose **Run and return to game**. Progress appears at the bottom right of the game in windowed or borderless mode.
 4. Press **F6** again when the run finishes. The main panel summarizes confirmed results and items to review. Open **View results** for individual errors, skips, unverified results or commands that were not sent. Clear **Only items to review** to see every command.
-5. **F6** is the only manager shortcut and can be customized in **Shortcut settings**. Use the main panel's buttons to run selections, turn off confirmed toggles, refill supplies, give leader XP or open Countries & factions.
+5. **F6** is the only manager shortcut and can be customized in **Shortcut settings**. Use the main panel's buttons to run selections, turn off confirmed toggles, refill supplies, give leader XP or open **Factions**.
+
+You can open a read-only plan from **Run selected** before launching the game. Connect to a local non-Ironman game to enable execution. On a narrow window, select a command and choose **Details** to see its parameters and effect.
 
 ## Supplies and equipment
 
@@ -18,7 +20,7 @@ Open **Supplies & equipment** to refill fuel, select a specific equipment model,
 
 ## Countries and factions
 
-Open **Countries & factions** from the main panel, then click **Refresh**. Click a column header to sort. The role filter shows leaders, members or unaffiliated countries, and the Overlord column shows subject relationships.
+Open **Factions** from the main panel, then click **Refresh**. Click a column header to sort. The role filter shows leaders, members or unaffiliated countries, and the Overlord column shows subject relationships.
 
 Select a country and open **Edit country** to change its current ruling ideology or adjust a subject's autonomy points. To apply a custom name, enable **HOI4 Cheat Manager Country Names** if prompted, restart the game, reload the same save and apply the same name again. A separate Road to 56 save retained the custom name, ideology and autonomy after reload. Immediate name refresh requires a game readback.
 

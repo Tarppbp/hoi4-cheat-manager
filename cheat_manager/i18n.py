@@ -20,7 +20,7 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 关闭持续作弊	Turn off
 补充资源与装备	Refill supplies
 补充资源、点数及装备	Refill resources and gear
-增加将领经验	Give leader XP
+增加将领经验	Leader XP
 打开阵营管理	Open countries and factions
 打开主界面	Open main window
 陆军换装	Army equipment
@@ -73,6 +73,12 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 请从 Windows 任务栏切回游戏。	Switch back to the game from the Windows taskbar.
 请等待当前操作完成。	Wait for the current operation to finish.
 当前方案没有符合此操作的已选指令。	This preset has no selected commands for that action.
+当前方案没有可执行的已选指令。请在作弊列表勾选对应项目。	Select the relevant commands in the cheat list first.
+预览模式。进入单人非铁人地图后，按 {0} 打开主界面，再执行。	Preview mode. Open a local non-Ironman single-player game, then press {0} to reopen the manager and run this plan.
+键鼠监听未启动。重新打开管理器后再执行。	Input monitoring is unavailable. Reopen the manager before running commands.
+已连接游戏窗口。执行前请暂停游戏。	Game window connected. Pause the game before running commands.
+已找到 HOI4 {0}	Found HOI4 {0}
+进入地图后使用	Enter the map to run commands
 确认执行	Run
 请先进入本地单人非铁人局并暂停，然后从游戏打开管理器。	Pause a local non-Ironman single-player game and open the manager in-game.
 正在读取本局启用模组的装备和中文名称…	Reading equipment from the active mods…
@@ -148,7 +154,8 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 添加	Add
 指令详情	Command details
 详情	Details
-阵营管理	Countries & factions
+阵营管理	Factions
+游戏内按 {0} 打开	Open in-game · {0}
 返回游戏	Back to game
 已勾选	Selected
 未勾选	Not selected

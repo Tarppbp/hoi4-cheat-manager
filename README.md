@@ -4,7 +4,7 @@
 
 [下载 Windows x64 便携版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
 
-Microsoft Defender 已扫描 v0.1.4 的 Windows x64 ZIP 及全部解压文件，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v0.1.4/HOI4-Cheat-Manager-v0.1.4-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v0.1.4)
+Microsoft Defender 已扫描 v0.1.5 的 Windows x64 ZIP 及全部解压文件，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v0.1.5/HOI4-Cheat-Manager-v0.1.5-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v0.1.5)
 
 [English guide](docs/README.en.md)
 
@@ -20,6 +20,8 @@ Microsoft Defender 已扫描 v0.1.4 的 Windows x64 ZIP 及全部解压文件，
 4. 执行后按 F6，主界面底部显示确认项和需查看的项目数。点「查看结果」查看报错、跳过、待核验和未执行的具体原因。取消勾选「仅显示需查看」可查看全部指令。
 5. 在主界面或阵营界面右上角的「语言」选择「简体中文」或「English」。选择会自动保存。游戏返回的国家及装备名称沿用游戏和模组本身的语言。
 6. 右上角可以调整 **100% / 125% / 150%** 字号，切换深色或浅色主题。若控制台无法打开，检查「快捷键设置」里的控制台按键是否与键盘布局匹配。
+
+还没开游戏时，也能点「执行已选作弊」查看只读计划。进入本地单人地图并重新打开主界面后，即可确认执行。窄窗口可选中指令后点「详情」查看参数和效果。
 
 ## 一键作弊和自定义方案
 
@@ -124,6 +126,7 @@ F6 是唯一的管理器快捷键，可在「快捷键设置」中更改，仅�
 - v0.1.1 在独立《56 之路》中文版存档中核对了燃油 **0 → 25,000**、指定摩托化装备 **3,074 → 3,211**，对照的支援装备保持 **1,270**。桌面界面验证了中文筛选、选型和数量输入，库存结果由独立引擎回读。
 - v0.1.3 通过真实控制台验证了 `tp`、`nocb` 和三项国策连续开启两次后依然开启，并可关闭。独立《56 之路》中文版存档回读确认了科研先于高级装备发放，燃油和指定装备补给量正确，政体、调过的自治比例和中文国名重载后保留。新增国名的即时刷新实测未读到新文本，重启加载后可应用。
 - v0.1.4 的发布源码通过 **60 项单元测试**。中英文、深浅色和 150% 字号下已进行桌面验收。新增的领土、内战、定向投降效果仍待独立存档实机验证。
+- v0.1.5 在 960 × 660、150% 字号下验证了五个主操作、指令列表、离线预览和结果查看。发布源码通过 **60 项单元测试**，Windows x64 便携包已验证启动。
 
 程序面向本地非铁人单人游戏。它通过控制台改变当前游戏，之后保存游戏会保留已经发生的变更。原始游戏与 Workshop 模组文件通过只读路径访问。
 

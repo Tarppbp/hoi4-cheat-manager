@@ -12,9 +12,7 @@ from .i18n import DEFAULT_LANGUAGE, LANGUAGES, translate
 
 ONCE, ADJUST, SWITCH, TARGET = "一次性", "补给", "持续开关", "需要目标"
 KINDS = (ONCE, ADJUST, SWITCH, TARGET)
-ACTIONS = {"all": "执行所选", "off": "关闭持续作弊", "refill": "补充资源、点数及装备", "leader": "将领经验",
-           "factions": "打开阵营管理", "show": "打开主界面"}
-DEFAULT_KEYS = dict(zip(ACTIONS, ("F8", "F9", "F10", "F11", "F7", "F6")))
+DEFAULT_KEYS = {"show": "F6"}
 UI_SCALES = (100, 125, 150)
 DEFAULT_SCALE = 125
 DEFAULT_FUEL = 100_000
@@ -22,7 +20,10 @@ MAX_SUPPLY_AMOUNT = 999_999_999
 FOCUS = ("Focus.AutoComplete", "Focus.NoChecks", "Focus.IgnorePrerequisites")
 BOOLEAN_VARS = {key.casefold(): key for key in (*FOCUS, "Agency.AutoComplete", "Agency.InstantSlotUnlock",
                  "Decision.NoChecks", "IntelNetwork.Instant", "Operation.Instant")}
-NATIVE_SWITCHES = frozenset({"allowtraits", "nocb", "yesman", "tp", "ic", "it", "instant_wargoal", "roic"})
+NATIVE_SWITCHES = frozenset({"allowtraits", "nocb", "yesman", "tp", "ic", "it", "instant_wargoal", "roic",
+                             "instantshiprefit", "easy_decisions", "tdebug", "bisc", "sp_instant"})
+DEDICATED_CODES = frozenset({"setowner", "setcontroller", "finish_decision", "add_ideas", "remove_ideas",
+                              "whitepeace", "wp", "debug_force_capitulate", "dfc"})
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,7 @@ class Spec:
 
 
 PRESETS = (
-    Spec("research all", ONCE, "解锁常规科技", "不可用 F9 撤销"),
+    Spec("research all", ONCE, "解锁常规科技", "解锁后无法撤销"),
     Spec("allowtraits", SWITCH, "放宽将领特质限制", "已分配特质不会撤销"),
     Spec("manpower", ADJUST, "增加人力", "累计生效"),
     Spec("nocb", SWITCH, "解除外交条件", "可能影响 AI；已执行外交行动不会撤销", ("allowdiplo", "adiplo")),
@@ -53,13 +54,24 @@ PRESETS = (
     Spec("gain_xp 10000", TARGET, "增加当前将领经验", "需有效陆军将领；已增加经验不会撤销"),
     Spec("ale 999999", ADJUST, "增加最新型号装备", "累计生效；仅取得当前可用装备", ("add_latest_equipment",)),
     Spec("xp 9999", ADJUST, "增加陆海空军经验", "仍受游戏上限约束"),
-    Spec("sp_research_all", ONCE, "解锁特别项目", "不可用 F9 撤销，可能创建科学家", ("sp_ra",)),
+    Spec("sp_research_all", ONCE, "解锁特别项目", "解锁后无法撤销，可能创建科学家", ("sp_ra",)),
 )
 SUPPLY_PRESETS = (
     Spec(f"fuel {DEFAULT_FUEL}", ADJUST, "补充燃油", "受燃油库容量限制", ("army_juice",)),
     Spec("ae", ADJUST, "补充指定装备", "累计生效，填写数量和装备型号 ID", ("add_equipment",)),
 )
-SPECS = {alias: spec for spec in (*PRESETS, *SUPPLY_PRESETS) for alias in (spec.name.split()[0], *spec.aliases)}
+RECOMMENDED_PRESETS = (
+    Spec("instantshiprefit", SWITCH, "瞬间改装军舰", "已改装的军舰不会恢复原配置", ("isr",)),
+    Spec("mastery 100", ONCE, "增加学说熟练度"),
+    Spec("sp_breakthrough 5", ONCE, "增加特别项目突破点", aliases=("sp_br",)),
+    Spec("sp_instant", SWITCH, "每日结算完成已启动的特别项目", "跳过原型迭代及其奖励"),
+    Spec("easy_decisions", SWITCH, "简化决议费用与计时", "可能同时影响 AI", ("ezd",)),
+    Spec("instant_prepare", ONCE, "立即完成海军登陆准备"),
+    Spec("bisc", SWITCH, "忽略海军登陆制海权检查", "可能同时影响 AI", ("bypass_invasion_superiority_check",)),
+    Spec("tdebug", SWITCH, "显示地图调试信息与 ID", aliases=("provtooltipdebug",)),
+)
+SPECS = {alias: spec for spec in (*PRESETS, *SUPPLY_PRESETS, *RECOMMENDED_PRESETS)
+         for alias in (spec.name.split()[0], *spec.aliases)}
 SPECS.update({name: Spec(display, SWITCH, "布尔开关", "已发生的效果不会撤销",
                          ("fa",) if display == FOCUS[0] else ())
               for name, display in BOOLEAN_VARS.items()})
@@ -81,28 +93,20 @@ def parse_hotkey(value):
     key = parts[-1]
     if (key not in KEYS or any(mod not in MODIFIERS for mod in modifiers)
             or len(set(modifiers)) != len(modifiers)):
-        raise ValueError(f"无效快捷键 {value!r}，示例 Ctrl+Shift+F8。")
+        raise ValueError(f"无效快捷键 {value!r}，示例 Ctrl+Shift+F6。")
     return sum(MODIFIERS[mod] for mod in modifiers), KEYS[key]
 
 
-def validate_hotkeys(hotkeys):
-    parsed = {action: parse_hotkey(hotkeys[action]) for action in ACTIONS}
-    if len(set(parsed.values())) != len(parsed):
-        raise ValueError("各动作必须使用不同的快捷键。")
-    return parsed
-
-
 def load_hotkeys(hotkeys):
-    migrated = dict(hotkeys)
-    occupied = {parse_hotkey(migrated[name]) for name in ACTIONS if name in migrated}
-    for name in ("factions", "show"):
-        if name not in migrated:
-            key = DEFAULT_KEYS[name]
-            migrated[name] = next(candidate for candidate in (key, f"Ctrl+Shift+{key}", f"Ctrl+Alt+{key}", "F12", "F5", "F4")
-                                  if parse_hotkey(candidate) not in occupied)
-            occupied.add(parse_hotkey(migrated[name]))
-    validate_hotkeys(migrated)
-    return migrated
+    value = hotkeys.get("show") if isinstance(hotkeys, dict) else None
+    if isinstance(value, str):
+        try:
+            parse_hotkey(value)
+        except ValueError:
+            pass
+        else:
+            return {"show": value.strip()}
+    return DEFAULT_KEYS.copy()
 
 
 @dataclass(frozen=True)
@@ -228,7 +232,7 @@ def load_config(path):
         return [entry(item["command"], item["kind"], item["checked"]) for item in rows]
 
     loaded = decode_entries(data["entries"])
-    hotkeys = load_hotkeys(data["hotkeys"])
+    hotkeys = load_hotkeys(data.get("hotkeys"))
     if data["console_key"] not in CONSOLE_KEYS or type(data["dark"]) is not bool:
         raise ValueError("界面或控制台按键配置无效。")
     active = clean_profile_name(data.get("profile", DEFAULT_PROFILE))

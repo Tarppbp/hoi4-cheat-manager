@@ -62,6 +62,7 @@ class Country:
     overlord: str = ""
     autonomy: Decimal | None = None
     autonomy_level: str = ""
+    civil_war: bool = False
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,7 @@ def snapshot_effect(token, ideologies=(), autonomy_levels=()):
         "limit = { exists = yes }",
         emit("C [This.GetTag] [This.GetName]"),
         branch("has_war = yes", emit("W [This.GetTag]")),
+        branch("has_civil_war = yes", emit("CW [This.GetTag]")),
         branch("is_ai = no", emit("P [This.GetTag]")),
         *(branch(f"has_government = {kind}", emit(f"G [This.GetTag] {kind}")) for kind in ideologies),
         branch("has_elections = yes", emit("E [This.GetTag] 1"), emit("E [This.GetTag] 0")),
@@ -119,7 +121,7 @@ def snapshot_effect(token, ideologies=(), autonomy_levels=()):
 def parse_snapshot(lines):
     countries, faction_names, members = {}, {}, {}
     wars, players, locks, enrolled = set(), set(), set(), set()
-    subjects, detail = set(), {}
+    subjects, civil_wars, detail = set(), set(), {}
     bridge = False
     for line in lines:
         kind, _, payload = line.partition(" ")
@@ -127,7 +129,7 @@ def parse_snapshot(lines):
             bridge = True
             continue
         first, _, value = payload.partition(" ")
-        if kind in {"C", "F", "M", "W", "P", "L", "I", "S"}:
+        if kind in {"C", "F", "M", "W", "CW", "P", "L", "I", "S"}:
             tag(first)
         if kind in {"G", "E", "O", "A", "T"}:
             code, _, field = payload.partition("_")
@@ -148,6 +150,8 @@ def parse_snapshot(lines):
             members.setdefault(first, set()).add(tag(value))
         elif kind == "W":
             wars.add(first)
+        elif kind == "CW":
+            civil_wars.add(first)
         elif kind == "P":
             players.add(first)
         elif kind == "L":
@@ -156,7 +160,7 @@ def parse_snapshot(lines):
             enrolled.add(first)
         elif kind == "S":
             subjects.add(first)
-    if not countries or len(players) != 1 or not (wars | players) <= countries.keys():
+    if not countries or len(players) != 1 or not (wars | civil_wars | players) <= countries.keys():
         raise ValueError("无法确认处于本地单人地图，或本局数据未完整返回。")
     if not (members.keys() | locks) <= faction_names.keys():
         raise ValueError("阵营成员与领导国记录不一致。")
@@ -186,7 +190,7 @@ def parse_snapshot(lines):
             overlord = ""
         result[code] = Country(code, label, code in wars, code in players, fields.get("G", ""),
                                {"0": False, "1": True}.get(fields.get("E")), code in subjects,
-                               overlord, ratio, fields.get("T", ""))
+                               overlord, ratio, fields.get("T", ""), code in civil_wars)
     return Snapshot(result, factions, bridge)
 
 
@@ -220,6 +224,7 @@ class Plan:
     expected: dict[str, Faction | None]
     watch: tuple[str, ...]
     immediate_wars: dict[str, bool]
+    original_name: str = ""
 
     def with_rejection(self, notice):
         before, marker, after = self.command.rpartition("log = HFM_GUARD_REJECTED")
@@ -255,6 +260,8 @@ def plan(snapshot, operation, options):
     target = snapshot.factions.get(leader)
     mutations, conditions, warnings, expected = [], [], [], {}
     watched = set()
+    description = LABELS[kind]
+    original_name = ""
 
     def watch(code):
         if code in watched:
@@ -317,8 +324,14 @@ def plan(snapshot, operation, options):
         change(country, f"create_faction = {name_token(display)}")
         expected[country] = Faction(country, display, (country,))
     elif kind == "rename":
+        if country and (current is None or current.leader != leader):
+            raise ValueError("所选国家已不属于待更名阵营，请刷新后重新选择。")
         inspect(target)
         display = name(operation.title)
+        original_name = target.name
+        if display == original_name:
+            raise ValueError("阵营已经使用这个名称。")
+        description = f"阵营更名 · {original_name} → {display} · 领导国 {leader}"
         change(leader, f"set_faction_name = {name_token(display)}")
         expected[leader] = replace(target, name=display)
     elif kind == "lead":
@@ -430,5 +443,5 @@ def plan(snapshot, operation, options):
     if any(snapshot.countries[code].war for code in watched) and not any("战时" in text for text in warnings):
         warnings.append("涉及正在交战的国家。游戏将检查敌对关系，操作不下达停战或参战命令。")
     return Plan(branch(" ".join(conditions), " ".join(mutations), "log = HFM_GUARD_REJECTED"),
-                "\n".join([LABELS[kind], *warnings]), expected, tuple(sorted(watched)),
-                {code: snapshot.countries[code].war for code in sorted(watched)})
+                "\n".join([description, *warnings]), expected, tuple(sorted(watched)),
+                {code: snapshot.countries[code].war for code in sorted(watched)}, original_name)

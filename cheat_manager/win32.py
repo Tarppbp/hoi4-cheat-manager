@@ -89,33 +89,40 @@ MOUSE_ACTIVITY = {0x201: "鼠标左键", 0x204: "鼠标右键", 0x207: "鼠标�
 # HOI4 uses the physical console and return keys even when text input uses Unicode.
 CONSOLE_SCAN_CODES = {0xC0: 0x29, 0x0D: 0x1C, 0x32: 0x03, 0x33: 0x04}
 
-# Steam 26921304, Windows x64. Each RVA is the single boolean read and flipped
-# by its native console handler. A different executable gets no native-state
+# Steam 26921304, Windows x64. The RVAs locate the booleans used by the
+# native console handlers. A different executable gets no native-state
 # access. Console commands remain the only way this tool changes game state.
+STEAM_26921304 = "b6eac19f0ebf966a2bf2025c0fd1baa187468e4078ad15bcfbb712a26f65e432"
 SWITCH_LAYOUTS = {
-    "b6eac19f0ebf966a2bf2025c0fd1baa187468e4078ad15bcfbb712a26f65e432": {
+    STEAM_26921304: {
         "roic": 0x33E3F06, "nocb": 0x33E3F07, "allowtraits": 0x33E3F08,
         "yesman": 0x33E3F09, "tp": 0x33E3F0B, "ic": 0x33E3F18, "it": 0x33E3F1B,
         "instant_wargoal": 0x33E3F34,
+        "instantshiprefit": 0x33E3F19, "easy_decisions": (0x33E3F23, 0x33E3F22),
+        "bisc": 0x33E3F24, "sp_instant": 0x33E3F71,
     }
 }
+TOOLTIP_LAYOUTS = {STEAM_26921304: (0x33F1190, 0x80)}
 
 
 class NativeSwitches:
     def __init__(self, game):
         self.game = game
         self.layout = {}
+        self.tooltip = None
         if game.exe.name.casefold() == "hoi4.exe" and game.valid():
             try:
                 with game.exe.open("rb") as executable:
                     digest = file_digest(executable, "sha256").hexdigest()
                 self.layout = SWITCH_LAYOUTS.get(digest, {})
+                self.tooltip = TOOLTIP_LAYOUTS.get(digest)
             except OSError:
                 pass
 
     def read(self, name):
         offset = self.layout.get(name)
-        if offset is None or not self.game.valid():
+        tooltip = self.tooltip if name == "tdebug" else None
+        if (offset is None and not tooltip) or not self.game.valid():
             return None
         handle = open_process(0x0410, False, self.game.pid)  # PROCESS_QUERY_INFORMATION | PROCESS_VM_READ
         if not handle:
@@ -123,12 +130,25 @@ class NativeSwitches:
         try:
             main = w.HMODULE()
             needed = w.DWORD()
-            value = c.c_ubyte()
-            read = c.c_size_t()
-            if (enum_modules(handle, c.byref(main), c.sizeof(main), c.byref(needed)) and main.value
-                    and read_memory(handle, main.value + offset, c.byref(value), 1, c.byref(read))
-                    and read.value == 1 and value.value in (0, 1)):
-                return bool(value.value)
+            if not enum_modules(handle, c.byref(main), c.sizeof(main), c.byref(needed)) or not main.value:
+                return None
+
+            def sample(address, value):
+                count, length = c.c_size_t(), c.sizeof(value)
+                if read_memory(handle, address, c.byref(value), length, c.byref(count)) and count.value == length:
+                    return value.value
+                return None
+
+            if tooltip:
+                pointer = sample(main.value + tooltip[0], c.c_size_t())
+                if not pointer:
+                    return None
+                values = {sample(pointer + tooltip[1], c.c_ubyte())}
+            else:
+                offsets = offset if isinstance(offset, tuple) else (offset,)
+                values = {sample(main.value + address, c.c_ubyte()) for address in offsets}
+            if values in ({0}, {1}):
+                return values == {1}
             return None
         finally:
             close_handle(handle)
@@ -323,9 +343,8 @@ class HotkeyListener:
 
     def __init__(self, dispatch):
         self.dispatch = dispatch
-        self.bindings = {}
+        self.open_key = None
         self.allowed = frozenset()
-        self.armed = False
         self.interrupt = 0
         self.consumed = {}
         self.ready = threading.Event()
@@ -346,24 +365,23 @@ class HotkeyListener:
             if not event.flags & 0x10:
                 key = event.vk
                 if message in (0x101, 0x105) and key in self.consumed:
-                    action, game, serial = self.consumed.pop(key)
+                    game, serial = self.consumed.pop(key)
                     if game.active():
-                        if action and (self.armed or action == "show") and serial == self.interrupt:
-                            self.dispatch(action, game, serial)
+                        if serial == self.interrupt:
+                            self.dispatch(game, serial)
                         return 1
                 if message in (0x100, 0x104):
                     if key in self.consumed:
                         return 1
-                    action = self.bindings.get((modifiers(), key))
-                    game = get_game(self.allowed) if action and (self.armed or action == "show") else None
+                    game = get_game(self.allowed) if self.open_key == (modifiers(), key) else None
                     if game and self.execution_pending:
                         # A repeated manager hotkey should neither reopen the UI nor cancel the running job.
-                        self.consumed[key] = (None, game, self.interrupt)
+                        self.consumed[key] = (game, None)
                         return 1
                     if key not in MOD_EVENTS:
                         self.interrupt_for("检测到新的键盘输入。")
                     if game:
-                        self.consumed[key] = (action, game, self.interrupt)
+                        self.consumed[key] = (game, self.interrupt)
                         return 1
         return next_hook(None, code, message, address)
 
@@ -392,7 +410,7 @@ class HotkeyListener:
                     unhook(hook)
 
     def close(self):
-        self.armed = False
+        self.open_key = None
         self.interrupt_for("管理器正在关闭。")
         if self.ready.is_set():
             post_message(self.thread_id, 0x0012, 0, 0)

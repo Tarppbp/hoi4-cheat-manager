@@ -34,10 +34,10 @@ class EquipmentModel:
         return all(word in fields for word in search)
 
 
-def localized_equipment(env, ids, keys):
+def localized_equipment(env, ids, keys, language="simp_chinese"):
     roots = [Path(env["game"]).resolve(), *(env["mods"][key]["path"] for key in ids)]
     values, aliases = {}, {}
-    files = effective_files(env, ids, "localisation", "*l_simp_chinese.yml")
+    files = effective_files(env, ids, "localisation", f"*l_{language}.yml")
 
     def order(item):
         name, path = item
@@ -48,7 +48,7 @@ def localized_equipment(env, ids, keys):
         for match in LOC.finditer(path.read_text(encoding="utf-8-sig", errors="replace")):
             key, value = match.groups()
             value = re.sub(r"§.", "", value).strip()
-            if not CHINESE.search(value):
+            if not value or (language == "simp_chinese" and not CHINESE.search(value)):
                 continue
             if key in keys:
                 values[key] = value

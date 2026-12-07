@@ -35,19 +35,30 @@ class NameAsset:
 def catalog(game, profile):
     # Import locally because the existing military catalog uses FactionSession.
     from .forces import active_layers, definition_blocks
+    from .civil_war import CivilWarIdeology
     from .supply import localized_equipment
     from worldgen.catalog import effective_files
     from worldgen.pdx import Block, load
 
     env, ids = active_layers(Path(game), profile)
-    parties = {key for key, _ in definition_blocks(env, ids, "common/ideologies", "ideologies")}
+    parties = dict(definition_blocks(env, ids, "common/ideologies", "ideologies"))
+    types = {}
+    for key, definition in parties.items():
+        styles = definition.get("types")
+        types[key] = sorted({row.key for row in styles.entries if TOKEN.fullmatch(row.key) and
+                             isinstance(row.value, Block)}) if isinstance(styles, Block) else []
     levels = {value for _, path in effective_files(env, ids, "common/autonomous_states")
               for state in load(path).all("autonomy_state") if isinstance(state.value, Block)
               for value in [state.value.get("id")]
               if isinstance(value, str) and TOKEN.fullmatch(value)}
-    labels, _ = localized_equipment(env, ids, parties | levels)
+    ideology_keys = set(parties) | {style for styles in types.values() for style in styles}
+    labels, _ = localized_equipment(env, ids, ideology_keys | levels)
+    english, _ = localized_equipment(env, ids, ideology_keys, "english")
+    choices = tuple(CivilWarIdeology(key, style, labels.get(key, key), labels.get(style, style),
+                                     english.get(key, key), english.get(style, style))
+                    for key in sorted(parties) for style in ("", *types[key]))
     return ({code: labels.get(code, code) for code in sorted(parties)},
-            {code: labels.get(code, code) for code in sorted(levels)})
+            {code: labels.get(code, code) for code in sorted(levels)}, choices)
 
 
 def autonomy_delta(text):

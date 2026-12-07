@@ -5,9 +5,13 @@ import json
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
+from .civil_war import CivilWar, checked_civil_war, parse_size
 from .country_editing import CountryEdit, autonomy_delta, checked_edit
 from .factions import LABELS, Operation, Options, name, plan
 from .model import DATA, atomic_json
+from .surrender import DEFAULT_SCORE_PERCENT, Surrender, SurrenderQuery, checked_surrender, parse_score_percent
+from .target_tools import MAP_ACTIONS, TARGET_ACTIONS, MapChange, MapQuery, TargetCommand, checked_target, map_id
+from .territory_ui import TerritoryPicker
 
 ROLE_ORDER = {"领导国": 0, "成员": 1, "无阵营": 2}
 COLUMNS = ("tag", "name", "group", "role", "government", "overlord", "war")
@@ -22,7 +26,11 @@ class FactionPanel:
         self.snapshot = None
         self.aliases = {}
         self.ideologies, self.autonomy_levels = {}, {}
+        self.civil_ideologies = ()
         self.catalog_ready = False
+        self.surrender_result = None
+        self.surrender_dialog = None
+        self.map_picker = None
         self.sort_column = "tag"
         self.sort_descending = False
         self.options_path = DATA / "faction_options.json"
@@ -35,7 +43,7 @@ class FactionPanel:
         window.minsize(800, 620)
         window.config(background=colors["bg"])
         window.protocol("WM_DELETE_WINDOW", window.withdraw)
-        self.status = app.display_text("从游戏前台按阵营快捷键连接。")
+        self.status = app.display_text("进入游戏后，从主界面打开阵营管理。")
         self.search = tk.StringVar()
         self.picker = tk.StringVar()
         self.role_filter = tk.StringVar(value="全部身份")
@@ -46,15 +54,17 @@ class FactionPanel:
         self.load_settings()
         frame = ttk.Frame(window, padding=18)
         frame.pack(fill="both", expand=True)
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(5, weight=1)
         head = ttk.Frame(frame)
-        head.pack(fill="x")
-        ttk.Label(head, text=self.tr("阵营与国际组织管理器"), font=("Microsoft YaHei UI", -27, "bold")).pack(side="left")
+        head.grid(row=0, column=0, sticky="ew")
+        ttk.Label(head, text=self.tr("阵营管理器"), font=app.face(24, "bold")).pack(side="left")
         app.language_control(head)
         ttk.Button(head, text=self.tr("刷新游戏数据"), style="Accent.TButton", command=self.refresh).pack(side="right", padx=(0, 10))
-        ttk.Label(frame, textvariable=self.data_label, style="Muted.TLabel").pack(fill="x", pady=(4, 9))
+        ttk.Label(frame, textvariable=self.data_label, style="Muted.TLabel").grid(row=1, column=0, sticky="ew", pady=(4, 9))
 
         search = ttk.Frame(frame)
-        search.pack(fill="x")
+        search.grid(row=3, column=0, sticky="ew", pady=(8, 0))
         ttk.Label(search, text=self.tr("搜索国家或阵营")).pack(side="left", padx=(0, 8))
         ttk.Entry(search, textvariable=self.search).pack(side="left", fill="x", expand=True, padx=(0, 16))
         ttk.Label(search, text=self.tr("目标阵营")).pack(side="left", padx=(0, 8))
@@ -63,7 +73,7 @@ class FactionPanel:
         self.faction_field.bind("<<ComboboxSelected>>", self.describe)
 
         filters = ttk.Frame(frame)
-        filters.pack(fill="x", pady=(7, 0))
+        filters.grid(row=4, column=0, sticky="ew", pady=(7, 0))
         ttk.Label(filters, text=self.tr("阵营身份")).pack(side="left", padx=(0, 8))
         roles = {self.tr(role): role for role in ("全部身份", *ROLE_ORDER)}
         self.role_box = role_box = ttk.Combobox(filters, values=tuple(roles), state="readonly", width=11)
@@ -72,9 +82,13 @@ class FactionPanel:
         role_box.bind("<<ComboboxSelected>>", lambda _: self.choose_role(roles[role_box.get()]))
         self.btn["country"] = ttk.Button(filters, text=self.tr("编辑国家"), style="Accent.TButton", command=self.edit_country)
         self.btn["country"].pack(side="right")
+        self.btn["civil_war"] = ttk.Button(filters, text=self.tr("发起内战"), command=self.civil_war_dialog)
+        self.btn["civil_war"].pack(side="right", padx=(0, 8))
+        self.btn["surrender"] = ttk.Button(filters, text=self.tr("定向投降"), command=self.open_surrender)
+        self.btn["surrender"].pack(side="right", padx=(0, 8))
 
         table = ttk.Frame(frame)
-        table.pack(fill="both", expand=True, pady=(10, 3))
+        table.grid(row=5, column=0, sticky="nsew", pady=(10, 3))
         self.tree = ttk.Treeview(table, columns=COLUMNS, show="headings",
                                  selectmode="browse", height=9)
         for column, size in zip(COLUMNS, (65, 165, 160, 120, 130, 85, 70)):
@@ -90,16 +104,23 @@ class FactionPanel:
         self.tree.bind("<<TreeviewSelect>>", self.describe)
         self.search.trace_add("write", lambda *_: self.render_rows())
         selection_card = ttk.Frame(frame, style="Panel.TFrame", padding=(10, 5))
-        selection_card.pack(fill="x", pady=4)
+        selection_card.grid(row=6, column=0, sticky="ew", pady=4)
+        self.surrender_result_button = ttk.Button(selection_card, text=self.tr("上次和谈结果"),
+                                                  command=self.open_surrender_result)
         ttk.Label(selection_card, textvariable=self.selection_info, style="CardMuted.TLabel",
-                  wraplength=850).pack(fill="x")
+                  wraplength=650).pack(side="left", fill="x", expand=True)
 
         self.tabs = tabs = ttk.Notebook(frame)
-        tabs.pack(fill="x", pady=(5, 0))
+        tabs.grid(row=2, column=0, sticky="ew", pady=(5, 0))
         toolbar = ttk.Frame(tabs, padding=(7, 7))
         rules = ttk.Frame(tabs, padding=(7, 7))
         tabs.add(toolbar, text=self.tr("阵营操作"))
         tabs.add(rules, text=self.tr("规则与预设"))
+        self.tool_pages = {name: ttk.Frame(tabs, padding=8) for name in ("territory", "target")}
+        tabs.add(self.tool_pages["territory"], text=self.tr("领土与控制"))
+        tabs.add(self.tool_pages["target"], text=self.tr("指定目标指令"))
+        self.build_territory(self.tool_pages["territory"])
+        self.build_target_commands(self.tool_pages["target"])
         actions = ("create", "rename", "lead", "add", "remove", "join", "leave", "transfer", "dissolve")
         for index, key in enumerate(actions):
             self.btn[key] = ttk.Button(toolbar, text=self.tr(LABELS[key]), command=lambda kind=key: self.action(kind))
@@ -122,7 +143,26 @@ class FactionPanel:
         presets.pack(fill="x")
         ttk.Button(presets, text=self.tr("保存当前阵营为预设"), command=self.save_preset).pack(side="left", padx=(0, 7))
         ttk.Button(presets, text=self.tr("选择并应用预设"), command=self.choose_preset).pack(side="left")
-        ttk.Label(frame, textvariable=self.status, wraplength=910).pack(fill="x", pady=(8, 0))
+        footer = ttk.Label(frame, textvariable=self.status, wraplength=750)
+        footer.grid(row=7, column=0, sticky="ew", pady=(8, 0))
+        frame.bind("<Configure>", lambda event: footer.configure(wraplength=max(380, event.width - 36)))
+        country_workspace = (search, filters, table, selection_card)
+
+        def layout_tabs(_=None):
+            selected = tabs.select()
+            if selected:
+                page = tabs.nametowidget(selected)
+                territory = page is self.tool_pages["territory"]
+                for section in country_workspace:
+                    if territory:
+                        section.grid_remove()
+                    else:
+                        section.grid()
+                tabs.configure(height=0 if territory else page.winfo_reqheight())
+
+        tabs.bind("<<NotebookTabChanged>>", layout_tabs)
+        for page in (toolbar, rules, *self.tool_pages.values()):
+            page.bind("<Configure>", layout_tabs, add="+")
         self.enable_actions()
 
     def load_settings(self):
@@ -149,7 +189,17 @@ class FactionPanel:
             self.game, self.snapshot = game, None
             self.aliases = {}
             self.ideologies, self.autonomy_levels = {}, {}
+            self.civil_ideologies = ()
             self.catalog_ready = False
+            self.surrender_result = None
+            self.surrender_result_button.pack_forget()
+            if self.surrender_dialog and self.surrender_dialog.winfo_exists():
+                self.surrender_dialog.destroy()
+            if self.map_picker and self.map_picker.window.winfo_exists():
+                self.map_picker.window.destroy()
+            self.map_recipient.set("")
+            self.map_number.set("")
+            self.map_result.set("")
             self.data_label.set("已连接游戏，点击「刷新游戏数据」读取本局国家。")
             self.status.set("刷新时会短暂切回游戏。请先暂停并关闭控制台。")
             self.render()
@@ -165,13 +215,13 @@ class FactionPanel:
         return self.group_labels.get(self.picker.get(), "")
 
     def view_state(self):
-        return (self.snapshot, self.aliases, self.ideologies, self.autonomy_levels, self.catalog_ready,
+        return (self.snapshot, self.aliases, self.ideologies, self.autonomy_levels, self.civil_ideologies, self.catalog_ready,
                 self.search.get(), self.role_filter.get(), self.sort_column, self.sort_descending,
                 self.selected_country(), self.selected_faction(), self.status.raw,
                 self.window.geometry(), self.tabs.index("current"))
 
     def restore_view(self, game, view, visible):
-        (self.snapshot, self.aliases, self.ideologies, self.autonomy_levels, self.catalog_ready,
+        (self.snapshot, self.aliases, self.ideologies, self.autonomy_levels, self.civil_ideologies, self.catalog_ready,
          query, role, self.sort_column, self.sort_descending, selected, target, status, geometry, active_tab) = view
         self.game = game
         self.window.geometry(geometry)
@@ -199,7 +249,7 @@ class FactionPanel:
 
     def refresh(self):
         if self.game is None:
-            self.status.set("请在游戏前台按阵营快捷键，建立本局连接。")
+            self.status.set("请进入本地单人游戏，再从主界面重新打开阵营管理。")
             return
         self.app.queue_faction(self, None)
 
@@ -209,7 +259,7 @@ class FactionPanel:
         if aliases is not None:
             self.aliases = aliases
         if catalog is not None:
-            self.ideologies, self.autonomy_levels = catalog
+            self.ideologies, self.autonomy_levels, self.civil_ideologies = catalog
             self.catalog_ready = True
         self.status.set(status)
         self.render()
@@ -230,7 +280,261 @@ class FactionPanel:
         keys = tuple(self.group_labels)
         self.faction_field["values"] = keys
         self.picker.set(next((label for label, code in self.group_labels.items() if code == previous), keys[0] if keys else ""))
+        labels = tuple(sorted(self.country_label(nation) for nation in self.snapshot.countries.values())) if self.snapshot else ()
+        for picker in (self.target_country, self.target_opponent):
+            picker.configure(values=labels)
+        self.filter_map_countries()
         self.render_rows()
+
+    @staticmethod
+    def country_label(nation):
+        return f"{nation.name} ({nation.tag})"
+
+    def resolve_country(self, value):
+        value = value.strip().casefold()
+        if not self.snapshot:
+            raise ValueError("请先刷新游戏数据。")
+        matches = [nation for nation in self.snapshot.countries.values()
+                   if value in (nation.tag.casefold(), nation.name.casefold(), self.country_label(nation).casefold())]
+        if len(matches) != 1:
+            raise ValueError("请选择唯一国家，或输入国家 TAG。")
+        return matches[0]
+
+    def build_territory(self, page):
+        page.columnconfigure(1, weight=1)
+        page.columnconfigure(2, weight=1)
+        choices = {self.tr(label): key for key, label in MAP_ACTIONS.items()}
+        self.map_kind = "owner"
+        self.map_request = self.map_preview = None
+        self.map_number, self.map_country = tk.StringVar(), tk.StringVar()
+        self.map_place = self.app.display_text()
+        self.map_details = self.app.display_text("选择地点及接收国，再读取当前归属与控制权。")
+        self.map_result = self.app.display_text()
+        ttk.Label(page, text=self.tr("操作")).grid(row=0, column=0, sticky="w")
+        ttk.Label(page, text=self.tr("接收国")).grid(row=0, column=2, columnspan=2, sticky="w", padx=(10, 0))
+        self.map_mode = mode = ttk.Combobox(page, values=tuple(choices), state="readonly", width=20)
+        mode.grid(row=1, column=0, sticky="ew", padx=(0, 8))
+        mode.current(0)
+        ttk.Button(page, text=self.tr("搜索地图"), command=self.open_map_picker).grid(row=1, column=1, sticky="w")
+        self.map_recipient = ttk.Combobox(page, textvariable=self.map_country, width=18,
+                                         postcommand=self.filter_map_countries)
+        self.map_recipient.grid(row=1, column=2, columnspan=2, sticky="ew", padx=(10, 0))
+        id_row = ttk.Frame(page)
+        id_row.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(6, 0))
+        id_title = ttk.Label(id_row, text=self.tr("州 ID"))
+        id_title.pack(side="left", padx=(0, 6))
+        self.map_id_entry = ttk.Entry(id_row, textvariable=self.map_number, width=8)
+        self.map_id_entry.pack(side="left")
+        ttk.Label(id_row, textvariable=self.map_place, style="Muted.TLabel", wraplength=400).pack(
+            side="left", fill="x", expand=True, padx=8)
+        ttk.Button(id_row, text=self.tr("读取并预览"), command=self.preview_map).pack(side="right")
+        card = ttk.Frame(page, style="Panel.TFrame", padding=(10, 6))
+        card.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(7, 0))
+        self.map_confirm = ttk.Button(card, text=self.tr("确认执行"),
+                                      command=self.confirm_map, state="disabled")
+        self.map_confirm.pack(side="right", padx=(6, 0))
+        self.map_detail_label = ttk.Label(card, textvariable=self.map_details, style="Card.TLabel", justify="left")
+        self.map_detail_label.pack(side="left", fill="x", expand=True)
+        card.bind("<Configure>", lambda _: self.wrap_map_details())
+        self.map_result_label = ttk.Label(page, textvariable=self.map_result, justify="left")
+        page.bind("<Configure>", lambda event: self.map_result_label.configure(wraplength=max(240, event.width - 20)))
+        self.map_result_label.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        self.map_result_label.grid_remove()
+
+        def change_mode(_):
+            self.map_kind = choices[mode.get()]
+            id_title.configure(text=self.tr("州 ID" if self.map_kind == "owner" else "省份 ID"))
+            self.map_number.set("")
+
+        def edit_number(*_):
+            self.map_place.set("")
+            self.invalidate_map_preview()
+
+        def edit_country(*_):
+            self.filter_map_countries()
+            self.invalidate_map_preview()
+
+        mode.bind("<<ComboboxSelected>>", change_mode)
+        self.map_number.trace_add("write", edit_number)
+        self.map_country.trace_add("write", edit_country)
+
+    def filter_map_countries(self):
+        query = self.map_country.get().strip().casefold()
+        labels = sorted(self.map_country_label(country) for country in self.snapshot.countries.values()) if self.snapshot else []
+        self.map_recipient.configure(values=labels if query in {label.casefold() for label in labels} else
+                                     [label for label in labels if query in label.casefold()])
+
+    def map_country_label(self, nation):
+        alias = self.aliases.get(nation.tag, "")
+        label = self.country_label(nation)
+        return f"{alias} · {label}" if alias and alias not in nation.name else label
+
+    def open_map_picker(self):
+        if self.map_picker and self.map_picker.window.winfo_exists():
+            self.map_picker.window.lift()
+            return
+        kind = self.map_kind
+
+        def choose(number, name):
+            if kind == self.map_kind:
+                self.map_number.set(str(number))
+                self.map_place.set(name)
+                self.map_id_entry.focus_set()
+
+        self.map_picker = TerritoryPicker(self, kind, choose)
+        self.app.load_territory_catalog(self.map_picker)
+
+    def invalidate_map_preview(self):
+        self.map_request = self.map_preview = None
+        self.map_details.set("选择地点及接收国，再读取当前归属与控制权。")
+        self.map_confirm.configure(state="disabled", style="TButton")
+        if not self.map_confirm.winfo_manager():
+            self.map_confirm.pack(side="right", padx=(6, 0), before=self.map_detail_label)
+        self.wrap_map_details()
+        self.map_result_label.grid_remove()
+
+    def wrap_map_details(self):
+        available = self.map_detail_label.master.winfo_width() - 30
+        if self.map_confirm.winfo_manager():
+            available -= self.map_confirm.winfo_reqwidth()
+        self.map_detail_label.configure(wraplength=max(180, available))
+
+    def preview_map(self):
+        self.invalidate_map_preview()
+        try:
+            value = self.map_country.get().strip().casefold()
+            countries = [item for item in self.snapshot.countries.values() if value and value in
+                         (self.map_country_label(item).casefold(), self.aliases.get(item.tag, "").casefold())
+                         ] if self.snapshot else []
+            country = countries[0] if len(countries) == 1 else self.resolve_country(self.map_country.get())
+            query = MapQuery(self.map_kind, map_id(self.map_number.get()),
+                             country)
+        except ValueError as error:
+            self.status.set(str(error))
+            return
+        if self.app.queue_faction(self, query):
+            self.map_request = query
+            self.map_details.set("正在读取当前归属与控制权…")
+
+    def map_name(self, code):
+        nation = self.snapshot.countries.get(code) if self.snapshot else None
+        return self.map_country_label(nation) if nation else code
+
+    def map_title(self, preview):
+        state = self.tr("州 ID {0}").format(preview.state_id)
+        fields = [self.tr(MAP_ACTIONS[preview.query.kind]), f"{preview.name} ({state})"]
+        if preview.query.kind == "control":
+            fields.append(self.tr("省份 ID {0}").format(preview.query.number))
+        return "  ·  ".join(fields)
+
+    def show_map_preview(self, preview):
+        query = preview.query
+        if query is not self.map_request:
+            return
+        self.map_request = None
+        lines = [self.map_title(preview),
+                 self.tr("州归属 {0}   ｜   控制方 {1}").format(self.map_name(preview.owner), self.map_name(preview.controller)),
+                 self.tr("计划变更 {0} → {1}").format(self.map_name(preview.current), self.map_country_label(query.recipient))]
+        if preview.current == query.recipient.tag:
+            self.status.set("所选国家已经拥有这一归属或控制权。")
+        else:
+            self.map_preview = preview
+            self.map_confirm.configure(state="normal", style="Accent.TButton")
+        self.map_details.set("\n".join(lines))
+
+    def map_failed(self, request, message):
+        if request is self.map_request:
+            self.invalidate_map_preview()
+            self.map_details.set(message)
+
+    def confirm_map(self):
+        if self.map_preview and self.app.queue_faction(self, MapChange(self.map_preview)):
+            self.invalidate_map_preview()
+            self.map_details.set("正在核对变更结果…")
+
+    def show_map_result(self, report):
+        self.invalidate_map_preview()
+        self.map_confirm.pack_forget()
+        self.wrap_map_details()
+        observed = self.map_name(report.after.current) if report.after else self.tr("未读取")
+        if report.status == "已确认":
+            comparison = self.tr("改前 {0} → 改后 {1}")
+        elif report.status == "待核验":
+            comparison = self.tr("改前 {0} → 执行后读数 {1}")
+        else:
+            comparison = self.tr("预览时 {0}   ｜   最新读数 {1}")
+        self.map_details.set(f"{self.tr(report.status)}  ·  {self.map_title(report.before)}\n"
+                             + comparison.format(self.map_name(report.before.current), observed))
+        self.map_result.set(self.tr("接收国 {0}").format(self.map_country_label(report.before.query.recipient)))
+        self.map_result_label.grid()
+
+    def build_target_commands(self, page):
+        page.columnconfigure(1, weight=1)
+        page.columnconfigure(3, weight=1)
+        labels = {self.tr(label): key for key, label in TARGET_ACTIONS.items()}
+        mode = ttk.Combobox(page, values=tuple(labels), state="readonly", width=24)
+        mode.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 5))
+        mode.current(0)
+        first_label = ttk.Label(page, text=self.tr("目标国家"))
+        first_label.grid(row=1, column=0, sticky="w")
+        self.target_country = ttk.Combobox(page, width=17)
+        self.target_country.grid(row=1, column=1, sticky="ew", padx=(6, 9))
+        second_label = ttk.Label(page)
+        second_label.grid(row=1, column=2, sticky="w")
+        self.target_opponent = ttk.Combobox(page, width=16)
+        self.target_opponent.grid(row=1, column=3, sticky="ew", padx=(6, 0))
+        id_field = ttk.Entry(page, width=28)
+        id_field.grid(row=1, column=3, sticky="ew", padx=(6, 0))
+
+        def show_fields(_=None):
+            action = labels[mode.get()]
+            if action == "finish_decision":
+                first_label.configure(text=self.tr("当前玩家国"))
+                first_label.grid()
+                self.target_country.grid_remove()
+            else:
+                first_label.configure(text=self.tr("目标国家"))
+                self.target_country.grid()
+            self.target_opponent.grid_remove()
+            id_field.grid_remove()
+            second_label.grid_remove()
+            if action == "whitepeace":
+                second_label.configure(text=self.tr("交战对手"))
+                second_label.grid()
+                self.target_opponent.grid()
+            elif action != "debug_force_capitulate":
+                second_label.configure(text=self.tr("决议 ID" if action == "finish_decision" else "理念 ID"))
+                second_label.grid()
+                id_field.grid()
+
+        def submit():
+            code = labels[mode.get()]
+            try:
+                if not self.snapshot:
+                    raise ValueError("请先刷新游戏数据。")
+                country = (self.snapshot.countries.get(self.snapshot.player) if code == "finish_decision"
+                           else self.resolve_country(self.target_country.get()))
+                opponent = self.resolve_country(self.target_opponent.get()) if code == "whitepeace" else None
+                script_id = id_field.get().strip() if code in {"finish_decision", "add_ideas", "remove_ideas"} else ""
+                request = TargetCommand(code, country, opponent, script_id)
+                checked_target(request, self.snapshot)
+            except ValueError as error:
+                self.status.set(str(error))
+                return
+            details = [self.tr(TARGET_ACTIONS[code]), self.country_label(country)]
+            if opponent:
+                details[-1] += " ↔ " + self.country_label(opponent)
+            if script_id:
+                details.append(script_id)
+            if code == "debug_force_capitulate":
+                details.append(self.tr("游戏在下一次每日结算时处理。"))
+            if messagebox.askokcancel(self.tr("确认运行中修改"), "\n".join(details), parent=self.window):
+                self.app.queue_faction(self, request)
+
+        mode.bind("<<ComboboxSelected>>", show_fields)
+        ttk.Button(page, text=self.tr("确认所选操作"), style="Accent.TButton", command=submit).grid(
+            row=1, column=4, padx=(8, 0))
+        show_fields()
 
     def render_rows(self):
         old = self.selected_country()
@@ -253,7 +557,7 @@ class FactionPanel:
                 if query not in f"{code} {nation.name} {aliases} {faction} {government} {overlord} {role}".casefold():
                     continue
                 values = (code, label, faction, self.tr(role) + (" · " + self.tr("玩家") if nation.player else ""),
-                          government, overlord, self.tr("是" if nation.war else "否"))
+                          government, overlord, self.tr("内战" if nation.civil_war else "是" if nation.war else "否"))
                 key = ROLE_ORDER[role] if self.sort_column == "role" else values[COLUMNS.index(self.sort_column)].casefold()
                 rows.append((key, code, values))
             for _, code, values in sorted(rows, key=lambda row: (row[0], row[1]), reverse=self.sort_descending):
@@ -298,8 +602,15 @@ class FactionPanel:
             enabled = bool(self.snapshot and (key != "lock" or self.snapshot.bridge))
             if key in {"country", "create", "lead", "add", "remove", "transfer"}:
                 enabled = enabled and bool(country)
-            if key in {"rename", "lead", "add", "remove", "transfer", "join", "dissolve", "lock"}:
+            if key in {"lead", "add", "remove", "transfer", "join", "dissolve", "lock"}:
                 enabled = enabled and bool(faction)
+            if key == "rename":
+                enabled = enabled and country in self.snapshot.membership
+            if key == "civil_war":
+                nation = self.snapshot.countries.get(country) if enabled else None
+                enabled = bool(nation and nation.government and not nation.civil_war and self.civil_ideologies)
+            if key == "surrender":
+                enabled = enabled and country in self.snapshot.countries and self.snapshot.countries[country].war
             if key == "leave":
                 enabled = enabled and self.snapshot.player in self.snapshot.membership
             button.state(["!disabled" if enabled else "disabled"])
@@ -367,6 +678,178 @@ class FactionPanel:
         ttk.Button(buttons, text=self.tr("取消"), command=dialog.destroy).pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text=self.tr("应用修改"), style="Accent.TButton", command=submit).pack(side="left")
 
+    def civil_war_dialog(self):
+        nation = self.snapshot.countries.get(self.selected_country()) if self.snapshot else None
+        if not nation or nation.civil_war or not self.civil_ideologies:
+            self.status.set("请选择政体已读到且当前没有内战的国家。")
+            return
+        dialog = tk.Toplevel(self.window)
+        dialog.title(self.tr("发起内战"))
+        dialog.transient(self.window)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        form = ttk.Frame(dialog, padding=18)
+        form.pack(fill="both", expand=True)
+        target = f"{nation.name} ({nation.tag})"
+        ttk.Label(form, text=target, font=self.app.face(23, "bold")).pack(anchor="w", pady=(0, 8))
+        government = self.ideologies.get(nation.government, nation.government)
+        ttk.Label(form, text=self.tr(f"当前政体：{government}")).pack(anchor="w", pady=(0, 8))
+        ttk.Label(form, text=self.tr("叛军意识形态")).pack(anchor="w")
+        choices = {choice.label(self.app.config.language): choice for choice in self.civil_ideologies}
+        picker = ttk.Combobox(form, state="readonly", values=tuple(choices), width=39)
+        picker.pack(fill="x", pady=(3, 8))
+        ttk.Label(form, text=self.tr("叛军规模（%）")).pack(anchor="w")
+        size = tk.StringVar(value="50")
+        ttk.Spinbox(form, textvariable=size, from_=1, to=99, width=8).pack(anchor="w", pady=(3, 8))
+        note = "游戏会划分领土和兵力。开战后可通过重载之前的存档恢复。"
+        ttk.Label(form, text=self.tr(note), wraplength=self.app.px(480), justify="left").pack(anchor="w")
+        buttons = ttk.Frame(form)
+        buttons.pack(anchor="e", pady=(12, 0))
+
+        def submit():
+            choice = choices.get(picker.get())
+            if choice is None:
+                messagebox.showerror(self.tr("发起内战"), self.tr("请选择叛军意识形态。"), parent=dialog)
+                return
+            try:
+                request = CivilWar(nation, choice, parse_size(size.get()))
+                checked_civil_war(request, nation, self.civil_ideologies)
+            except ValueError as error:
+                messagebox.showerror(self.tr("发起内战"), self.tr(str(error)), parent=dialog)
+                return
+            preview = self.tr(f"将在 {target} 发起内战。\n叛军意识形态：{picker.get()}\n叛军规模：{request.size}%")
+            if messagebox.askokcancel(self.tr("确认发起内战"), preview, parent=dialog):
+                dialog.destroy()
+                self.app.queue_faction(self, request)
+
+        ttk.Button(buttons, text=self.tr("取消"), command=dialog.destroy).pack(side="left", padx=(0, 8))
+        ttk.Button(buttons, text=self.tr("发起内战"), style="Accent.TButton", command=submit).pack(side="left")
+        picker.focus_set()
+
+    def open_surrender(self):
+        country = self.selected_country()
+        if self.snapshot and (nation := self.snapshot.countries.get(country)) and nation.war:
+            self.app.queue_faction(self, SurrenderQuery(country))
+
+    def show_surrender_result(self, report):
+        self.surrender_result = report
+        self.surrender_result_button.pack(side="right", padx=(8, 0))
+        if self.window.state() != "withdrawn":
+            self.open_surrender_result()
+
+    def open_surrender_result(self):
+        report = self.surrender_result
+        if report is None:
+            return
+        if self.surrender_dialog and self.surrender_dialog.winfo_exists():
+            self.surrender_dialog.destroy()
+        self.surrender_dialog = dialog = tk.Toplevel(self.window)
+        dialog.title(self.tr("上次和谈结果"))
+        dialog.transient(self.window)
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        frame = ttk.Frame(dialog, padding=18)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=self.tr(report.status), font=self.app.face(26, "bold")).pack(anchor="w", pady=(0, 10))
+        card = ttk.Frame(frame, style="Panel.TFrame", padding=12)
+        card.pack(fill="x")
+        request = report.request
+        points = (f"{report.score:,}" if report.score is not None else
+                  self.tr("白和平 · 不适用" if request.score_percent == 0 else "未返回"))
+        for index, (title, value) in enumerate((
+            ("投降国", self.map_country_label(request.loser)),
+            ("接收国", self.map_country_label(request.winner)),
+            ("请求和谈点数比例", f"{request.score_percent}%"),
+            ("游戏返回的和谈总点数", points),
+        )):
+            ttk.Label(card, text=self.tr(title), style="CardMuted.TLabel").grid(
+                row=index, column=0, sticky="w", padx=(0, 14), pady=3)
+            ttk.Label(card, text=value, style="Card.TLabel", wraplength=300, justify="left").grid(
+                row=index, column=1, sticky="w", pady=3)
+        ttk.Label(frame, text=self.tr(report.message), wraplength=520, justify="left").pack(fill="x", pady=10)
+        ttk.Button(frame, text=self.tr("关闭"), style="Accent.TButton", command=dialog.destroy).pack(anchor="e")
+
+    def show_surrender(self, snapshot, state):
+        loser = snapshot.countries.get(state.loser)
+        if not loser or state.capitulated:
+            self.status.set("目标国已不存在或已投降，请核对本局战争状态。")
+            return
+        if state.in_conference:
+            self.status.set("目标国已在和平会议中。")
+            return
+        enemies = [snapshot.countries[code] for code in state.enemies if code in snapshot.countries]
+        choices = {self.map_country_label(country): country for country in sorted(enemies, key=lambda row: (row.name, row.tag))}
+        if not choices:
+            self.status.set("所选国家没有可接收投降的交战对手。")
+            return
+        dialog = tk.Toplevel(self.window)
+        dialog.title(self.tr("定向投降"))
+        dialog.transient(self.window)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        form = ttk.Frame(dialog, padding=18)
+        form.pack(fill="both", expand=True)
+        title = self.map_country_label(loser)
+        ttk.Label(form, text=self.tr("定向投降"), font=self.app.face(26, "bold")).pack(anchor="w", pady=(0, 10))
+        sides = ttk.Frame(form, style="Panel.TFrame", padding=12)
+        sides.pack(fill="x", pady=(0, 10))
+        sides.columnconfigure((0, 1), weight=1, uniform="side")
+        ttk.Label(sides, text=self.tr("投降国"), style="CardMuted.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(sides, text=self.tr("接收国（当前交战对手）"), style="CardMuted.TLabel").grid(row=0, column=1, sticky="w")
+        ttk.Label(sides, text=title, style="Card.TLabel", wraplength=260, justify="left").grid(
+            row=1, column=0, padx=(0, 10), sticky="w")
+        picker = ttk.Combobox(sides, state="readonly", width=18, values=tuple(choices))
+        picker.grid(row=1, column=1, sticky="ew")
+        progress = f"{state.progress:.1%}" if state.progress is not None else self.tr("未知")
+        ttk.Label(sides, text=self.tr("当前投降进度 {0}").format(progress), style="CardMuted.TLabel").grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        if state.progress is not None:
+            ttk.Progressbar(sides, maximum=100, value=float(state.progress * 100)).grid(
+                row=3, column=0, columnspan=2, sticky="ew", pady=(3, 0))
+        if len(choices) == 1:
+            picker.current(0)
+        amount = ttk.Frame(form)
+        amount.pack(fill="x")
+        ttk.Label(amount, text=self.tr("胜方和谈点数比例（%）")).pack(side="left", padx=(0, 8))
+        score_percent = tk.StringVar(value=str(DEFAULT_SCORE_PERCENT))
+        ttk.Spinbox(amount, textvariable=score_percent, from_=0, to=100, width=5).pack(side="left")
+        note = self.app.display_text()
+        ttk.Label(form, textvariable=note, wraplength=520, justify="left").pack(anchor="w", pady=(6, 0))
+
+        def describe_share(*_):
+            note.set("点数比例为 0%，游戏将执行白和平。" if score_percent.get().strip() == "0" else
+                     "按游戏计算的和谈点数分配给胜方。100% 为全额，0% 为白和平。")
+
+        score_percent.trace_add("write", describe_share)
+        describe_share()
+        buttons = ttk.Frame(form)
+        buttons.pack(anchor="e", pady=(12, 0))
+
+        def submit():
+            winner = choices.get(picker.get())
+            if winner is None:
+                messagebox.showerror(self.tr("定向投降"), self.tr("请选择接收投降的国家。"), parent=dialog)
+                return
+            try:
+                request = Surrender(loser, winner, parse_score_percent(score_percent.get()))
+                checked_surrender(request, state, snapshot.countries)
+            except ValueError as error:
+                messagebox.showerror(self.tr("定向投降"), self.tr(str(error)), parent=dialog)
+                return
+            lines = [f"{title} 向 {picker.get()} 投降。", f"胜方和谈点数比例：{request.score_percent}%"]
+            lines.append("点数比例为 0%，游戏将执行白和平。" if request.score_percent == 0 else
+                         "游戏将尝试开启有限和平会议，可能纳入双方的附属国。")
+            if loser.player:
+                lines.append("投降国是当前玩家国。此次操作可能结束当前战役。")
+            if messagebox.askokcancel(self.tr("确认定向投降"), self.tr("\n".join(lines)), parent=dialog):
+                dialog.destroy()
+                self.app.queue_faction(self, request)
+
+        ttk.Button(buttons, text=self.tr("取消"), command=dialog.destroy).pack(side="left", padx=(0, 8))
+        ttk.Button(buttons, text=self.tr("提交投降"), style="Accent.TButton", command=submit).pack(side="left")
+        picker.focus_set()
+
     def action(self, kind):
         if self.snapshot is None:
             return
@@ -376,6 +859,12 @@ class FactionPanel:
         if kind == "leave":
             current = self.snapshot.membership.get(country)
             leader = current.leader if current else ""
+        if kind == "rename":
+            current = self.snapshot.membership.get(country)
+            if current is None:
+                self.status.set("请在国家列表选择所属阵营的成员或领导国。")
+                return
+            leader = current.leader
         if kind == "lock":
             target = self.snapshot.factions.get(leader)
             if target:
@@ -394,9 +883,10 @@ class FactionPanel:
         except (ValueError, KeyError) as error:
             self.status.set(str(error))
             return
-        identity = " · ".join(filter(None, (operation.country, operation.leader, operation.title)))
+        identity = " · ".join(filter(None, (operation.country, operation.leader, operation.title))) if operation.kind != "rename" else ""
         extra = "\n将" + ("启用" if operation.enabled else "关闭") + "所选阵营的 AI 退出限制。" if operation.kind == "lock" else ""
-        if messagebox.askokcancel(self.tr("确认运行中修改"), self.tr(f"{preview.description}\n{identity}{extra}"),
+        details = "\n".join(filter(None, (preview.description, identity + extra)))
+        if messagebox.askokcancel(self.tr("确认运行中修改"), self.tr(details),
                                  parent=self.window):
             self.app.queue_faction(self, (operation, self.options, preview))
 

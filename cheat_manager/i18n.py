@@ -45,7 +45,7 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 类型	Type
 另存作弊方案	Save preset as
 新方案名称	New preset name
-快捷键设置	Hotkeys
+快捷键设置	Shortcut settings
 等待游戏回到前台并松开键鼠…	Waiting for the game and for keys to be released…
 指定装备补充	Add specific gear
 正在读取或核对三军装备…	Reading or checking current equipment…
@@ -63,10 +63,6 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 删除	Delete
 取消勾选	Clear
 勾选结果	Select
-停用执行快捷键	Disable hotkeys
-启用执行快捷键	Enable hotkeys
-执行快捷键已停用。	Action hotkeys disabled.
-快捷键已停用	Hotkeys disabled
 删除作弊方案	Delete preset
 选择一条指令以查看效果、参数和适用条件。	Select a command to see its effect, arguments and conditions.
 自定义指令	Custom command
@@ -92,6 +88,14 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 收起记录	Hide log
 执行记录	Activity log
 本次执行结果	Last run results
+查看结果	View results
+执行并返回游戏	Run and return to game
+正在处理 · {0}	Running · {0}
+上次 · {0}	Last run · {0}
+已确认 {0}/{1}	Confirmed {0}/{1}
+需查看 {0} 项	{0} to review
+仅显示需查看	Only items to review
+当前方案 {0}	Preset · {0}
 指令	Command
 结果	Result
 未执行	Not run
@@ -117,8 +121,6 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 当前版本无法确认支持绝对设置，状态未知。	This build's explicit on/off support is unverified. The setting is unknown.
 已发送一次，回读失败。{0}	Sent once. Readback failed. {0}
 无法确认当前输入法能完整输入控制台指令，请切换到英文键盘再试。	Console input could not be verified with this input method. Switch to an English keyboard and try again.
-快捷键暂不可用	Hotkeys are unavailable
-请检查本机游戏识别与执行记录。	Check game detection and the activity log.
 确认当前会话	Confirm game session
 保存失败	Save failed
 无法保存方案	Cannot save preset
@@ -148,7 +150,6 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 详情	Details
 阵营管理	Countries & factions
 返回游戏	Back to game
-已启用，仅响应前台游戏	Enabled while the game is in front
 已勾选	Selected
 未勾选	Not selected
 没有匹配的指令	No matching commands
@@ -159,7 +160,8 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 指令格式有误	Invalid command
 游戏控制台键	Game console key
 反引号 / ~	Backtick / ~
-示例  Ctrl+Shift+F8。支持 F1–F24、字母、数字及方向键。	Example: Ctrl+Shift+F8. F1–F24, letters, digits and arrow keys are supported.
+默认 F6，仅在游戏位于前台时打开主界面。	Default: F6. Opens the main window while the game is in front.
+无效快捷键 {0}，示例 Ctrl+Shift+F6。	Invalid shortcut {0}. Example: Ctrl+Shift+F6.
 快捷键有误	Invalid hotkey
 未读取到可选装备型号。	No selectable equipment models found.
 补充数量	Amount to add
@@ -171,6 +173,8 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 自定义	Custom
 请清空下方参数框，或在作弊码框仅保留指令名称。	Clear the arguments box or leave only the command name in the command field.
 请确认已进入本地单人非铁人存档，游戏已暂停。确认后会切回游戏，右下角显示执行进度。	Confirm that the local non-Ironman game is paused. The manager returns to the game and shows progress at the bottom right.
+请确认已进入本地单人非铁人存档，游戏已暂停。	Confirm that the local non-Ironman game is paused.
+确认后会切回游戏，右下角显示执行进度。	Execution returns to the game and shows progress at the bottom right.
 关闭	Close
 本次没有需要提交的项目。	Nothing to apply.
 56 之路已安装	Road to 56 installed
@@ -198,7 +202,7 @@ Faction Manager | 阵营与国际组织管理器	Countries & Factions · HOI4 Ch
 保存阵营预设	Save faction preset
 预设名称	Preset name
 应用阵营预设	Apply faction preset
-从游戏前台按阵营快捷键连接。	Use the faction hotkey while the game is in front.
+进入游戏后，从主界面打开阵营管理。	Once in the game, open Countries & factions from the main window.
 全部身份	All roles
 等待游戏数据	Waiting for game data
 未连接	Not connected
@@ -210,7 +214,6 @@ Faction Manager | 阵营与国际组织管理器	Countries & Factions · HOI4 Ch
 允许战争期间退出阵营	Allow leaving at war
 已连接游戏，点击「刷新游戏数据」读取本局国家。	Game connected. Click Refresh to load countries.
 刷新时会短暂切回游戏。请先暂停并关闭控制台。	Refresh briefly returns to the game. Pause and close the console first.
-请在游戏前台按阵营快捷键，建立本局连接。	Use the faction hotkey with the game in front to connect.
 已识别规则子 Mod	Faction rules mod detected
 可使用原生阵营操作	Native faction actions available
 保留当前政体	Keep current ideology
@@ -221,6 +224,7 @@ Faction Manager | 阵营与国际组织管理器	Countries & Factions · HOI4 Ch
 选择一个国家或目标阵营。	Select a country or target faction.
 替换阵营预设	Replace faction preset
 阵营与国际组织管理器	Countries & factions
+阵营管理器	Faction Manager
 刷新游戏数据	Refresh
 搜索国家或阵营	Search
 目标阵营	Target faction
@@ -240,12 +244,11 @@ AI 退出限制关闭	AI exit restriction off
 AI 退出限制设置无效。	Invalid AI exit restriction.
 预览并应用	Preview and apply
 玩家	Player
-阵营操作	Faction actions
+阵营操作	Factions
 规则与预设	Rules & presets
 已选国家	Selected country
 开关设置	Rule settings
 管理国家	Countries
-F7 阵营管理	F7 Countries & factions
 正在等待游戏回到前台…	Waiting for the game window…
 执行结果 · 请查看	Check execution results
 执行完成	Execution complete
@@ -299,7 +302,7 @@ AI 同意外交请求	AI accepts diplomacy
 补充燃油	Refill fuel
 补充指定装备	Add specific equipment
 布尔开关	Boolean switch
-不可用 F9 撤销	F9 cannot reverse this result.
+解锁后无法撤销	Unlocks are permanent.
 已分配特质不会撤销	Assigned traits remain.
 累计生效	Adds to the current total.
 可能影响 AI；已执行外交行动不会撤销	May affect the AI. Completed diplomacy remains.
@@ -313,12 +316,172 @@ AI 影响范围待实测；已取得目标不会撤销	AI effects still need tes
 仍受游戏上限约束	Subject to the game's limits.
 需有效陆军将领；已增加经验不会撤销	Requires an eligible army leader. Granted XP remains.
 累计生效；仅取得当前可用装备	Adds currently available equipment.
-不可用 F9 撤销，可能创建科学家	F9 cannot reverse this result. May create scientists.
+解锁后无法撤销，可能创建科学家	Unlocks are permanent. May create scientists.
 受燃油库容量限制	Limited by fuel storage capacity.
 累计生效，填写数量和装备型号 ID	Additive. Enter an amount and model ID.
 已发生的效果不会撤销	Completed effects remain.
 创建阵营	Create faction
 更名	Rename faction
+发起内战	Start civil war
+定向投降	Directed surrender
+推荐指令	Recommended cheats
+领土与控制	Territory
+搜索地图	Search map
+操作	Action
+输入中文地名、英文地名或数字 ID	Enter a place name or numeric ID
+地点	Location
+所属州	Containing state
+使用所选地点	Use selection
+正在读取启动器启用的地图数据…	Reading map data from the enabled playset…
+尚未读取本机游戏目录，请稍后重新打开地图搜索。	Game files are still being detected. Reopen Map search in a moment.
+地图数据读取失败。{0}	Could not read map data. {0}
+未命名	Unnamed
+共有 {0} 项，显示前 400 项。可继续缩小搜索范围。	Show first 400 of {0}. Refine your search for more specific results.
+找到 {0} 个地点	{0} locations found
+未找到匹配地点。	No matching locations.
+选择地点及接收国，再读取当前归属与控制权。	Choose a location and recipient, then preview current ownership and control.
+正在读取当前归属与控制权…	Reading current ownership and control…
+正在核对变更结果…	Verifying the outcome…
+确认执行	Confirm change
+州归属 {0}   ｜   控制方 {1}	State owner {0}   |   Controller {1}
+计划变更 {0} → {1}	Proposed change {0} → {1}
+改前 {0} → 改后 {1}	Before {0} → After {1}
+改前 {0} → 执行后读数 {1}	Before {0} → Observed after attempt {1}
+预览时 {0}   ｜   最新读数 {1}	At preview {0}   |   Latest observation {1}
+接收国 {0}	Recipient {0}
+州 ID {0}	State ID {0}
+未读取	Unavailable
+已拒绝	Rejected
+上次和谈结果	Last peace result
+投降国	Surrendering country
+请求和谈点数比例	Requested score share
+游戏返回的和谈总点数	Total score from game
+未返回	No score returned
+白和平 · 不适用	White peace · Not applicable
+当前投降进度 {0}	Current surrender progress {0}
+指定目标指令	Target commands
+作用	Effect
+加入当前方案	Add to current profile
+没有新的推荐指令可加入。	No new recommended cheats to add.
+已添加 {0} 条推荐指令。可在作弊列表勾选。	Added {0} recommended cheats. Select them in the cheat list to enable them.
+瞬间改装军舰	Instant ship refits
+已改装的军舰不会恢复原配置	Ships keep the refits they have already received.
+增加学说熟练度	Add doctrine mastery
+熟练度和可选路线 ID	Mastery and optional track ID
+突破点数和可选专业 ID	Points and optional specialization ID
+增加特别项目突破点	Add special project breakthrough points
+每日结算完成已启动的特别项目	Finish started special projects at the daily tick
+跳过原型迭代及其奖励	Skips prototype iterations and their rewards.
+简化决议费用与计时	Simplify decision costs and timers
+可能同时影响 AI	May affect the AI.
+立即完成海军登陆准备	Finish naval invasion preparation
+忽略海军登陆制海权检查	Bypass naval superiority checks for invasions
+显示地图调试信息与 ID	Show map debug information and IDs
+请从专用界面填写目标并确认。	Enter and confirm the target in the dedicated tool.
+推荐指令的参数格式无效。	Invalid arguments for this recommended cheat.
+更改州归属	Change state ownership
+更改省份控制	Change province control
+州 ID	State ID
+省份 ID	Province ID
+接收国	Recipient
+读取并预览	Read and preview
+请输入有效的数字 ID。	Enter a valid numeric ID.
+在本局地图数据中找不到唯一的州或陆地省份。请核对 ID 类型。	No unique state or land province was found in the active map. Check the ID type.
+地图归属回执不完整，请刷新或核对 ID。	The territory response is incomplete. Refresh or check the ID.
+请先刷新游戏数据。	Refresh the game data first.
+请选择唯一国家，或输入国家 TAG。	Select one country or enter its tag.
+目标国家已变化，请刷新国家列表。	The target country changed. Refresh the country list.
+已读取当前归属与控制权。	Current ownership and control read.
+所选国家已经拥有这一归属或控制权。	The selected country already owns or controls this territory.
+{0} · 州 ID {1}	{0} · State ID {1}
+省份 ID {0}	Province ID {0}
+当前州归属：{0}	Current state owner: {0}
+当前控制方：{0}	Current controller: {0}
+执行后：{0} → {1}	After applying: {0} → {1}
+地图归属已变化，请重新预览。	Ownership or control changed. Preview the territory again.
+地图操作已尝试提交，实际归属待核验。请重新预览。	Territory submission was attempted. Preview again to verify ownership or control.
+已确认 {0} 的州归属为 {1}。	Confirmed {1} owns {0}.
+已确认省份 {0} 由 {1} 控制。	Confirmed {1} controls province {0}.
+完成限时任务	Finish timed mission
+添加民族精神或顾问	Add national spirit or advisor
+移除民族精神或顾问	Remove national spirit or advisor
+白和平	White peace
+强制投降	Force capitulation
+目标国家	Target country
+当前玩家国	Current player country
+交战对手	Enemy country
+决议 ID	Decision ID
+理念 ID	Idea ID
+确认所选操作	Confirm chosen action
+请选择一个支持的目标操作。	Select a supported targeted action.
+请输入单个有效的决议或理念 ID。	Enter a single valid decision or idea ID.
+当前玩家国已变化，请重新选择。	The player country changed. Select again.
+请选择两个不同的国家。	Select two different countries.
+请选择正在交战的国家。	Select a country at war.
+当前游戏文档未登记这条可用指令。	This command is not listed as available in the installed game documentation.
+强制投降已提交，游戏会在下一次每日结算时处理。	Forced capitulation was submitted. The game processes it on the next daily tick.
+游戏在下一次每日结算时处理。	The game processes this on the next daily tick.
+限时任务指令已提交，请在决议界面核对结果。	Timed mission command submitted. Check the result in the decisions panel.
+目标指令已尝试提交，游戏效果待核验。	Targeted command submission was attempted. Game effect unverified.
+当前游戏状态不符合操作条件。	The current game state does not meet the conditions for this operation.
+游戏已确认理念变更。	The game confirmed the idea change.
+游戏已确认两国白和平。	The game confirmed white peace between the countries.
+确认定向投降	Confirm surrender
+提交投降	Submit surrender
+投降国：{0}	Surrendering country: {0}
+当前投降进度：{0}	Current surrender progress: {0}
+接收国（当前交战对手）	Recipient (current enemy)
+胜方和谈点数比例（%）	Winner's peace conference score (%)
+按游戏计算的和谈点数分配给胜方。100% 为全额，0% 为白和平。	Awards the winning side a share of the score calculated by the game. 100% awards the full score. 0% creates a white peace.
+和谈点数比例须为 0–100 的整数。	The peace conference score percentage must be an integer between 0 and 100.
+请选择接收投降的国家。	Select the country receiving the surrender.
+所选国家没有可接收投降的交战对手。	The selected country has no current enemy to surrender to.
+目标国已不存在或已投降，请核对本局战争状态。	The target no longer exists or has capitulated. Check the war in-game.
+未能读到投降国，或当前存档不支持此操作。	The surrendering country could not be read, or the save does not support this action.
+投降国和接收国必须不同。	The surrendering country and recipient must be different.
+投降双方的信息发生变化，请刷新后重新选择。	One of the countries changed. Refresh and select again.
+投降国与接收国必须正在交战。	The surrendering country and recipient must be at war.
+目标国已投降。请先核对本局战争状态。	The target has already capitulated. Check the war in-game.
+目标国已在和平会议中。	The target is already in a peace conference.
+游戏返回了重复的投降进度，请刷新后重试。	The game returned duplicate progress readings. Refresh and try again.
+未知	Unknown
+{0} 向 {1} 投降。	{0} surrenders to {1}.
+胜方和谈点数比例：{0}%	Winner's peace conference score: {0}%
+点数比例为 0%，游戏将执行白和平。	A score percentage of 0% creates a white peace.
+游戏将尝试开启有限和平会议，可能纳入双方的附属国。	The game will try to open a limited peace conference. Subjects on both sides may be included.
+投降国是当前玩家国。此次操作可能结束当前战役。	The player country is surrendering. This may end the current campaign.
+已读取最新投降进度和交战对手。	Current surrender progress and enemies loaded.
+定向投降已尝试提交，请在游戏核对和平会议与战争状态。	Surrender submission attempted. Check the peace conference and war in-game.
+定向投降已尝试提交，请在游戏核对和平会议与战争状态。 {0}	Surrender submission attempted. Check the peace conference and war in-game. {0}
+交战或和平会议状态已变化，本次未提交。	The war or peace conference status changed before submission.
+已确认 {0} 与 {1} 停止交战。	Confirmed that {0} and {1} are no longer at war.
+已读取 {0} 的和谈总点数 {1}。	Read {0}'s total peace conference score of {1}.
+内战	Civil war
+叛军意识形态	Rebel ideology
+叛军规模（%）	Rebel size (%)
+确认发起内战	Confirm civil war
+请选择叛军意识形态。	Choose a rebel ideology.
+叛军规模须为 1–99 的整数。	Rebel size must be an integer from 1 to 99.
+请选择政体已读到且当前没有内战的国家。	Select a country with a known government and no ongoing civil war.
+当前政体：{0}	Current government: {0}
+将在 {0} 发起内战。	Start a civil war in {0}.
+叛军意识形态：{0}	Rebel ideology: {0}
+叛军规模：{0}%	Rebel size: {0}%
+游戏会划分领土和兵力。开战后可通过重载之前的存档恢复。	The game will split territory and forces. To undo the war, reload a save from before it began.
+这个国家已处于内战中。	This country is already in a civil war.
+还没有读到目标国家的政体，请先刷新。	The target country's government is unknown. Refresh the data first.
+目标国信息已变化，请刷新后重新确认内战。	The target country changed. Refresh and confirm the civil war again.
+内战指令已提交，效果待核验。请先刷新，确认双方状态。	Civil war command submitted. Refresh to verify the two sides.
+内战指令已提交，效果待核验。请先刷新，确认双方状态。 {0}	Civil war command submitted. Refresh to verify the two sides. {0}
+游戏条件已变化，本次未发起内战。	The game conditions changed before the civil war could start.
+已确认内战：{0} ↔ {1}。	Civil war confirmed: {0} versus {1}.
+已确认内战：{0} ↔ {1}。叛军领导人路线待核验。	Civil war confirmed: {0} versus {1}. The rebel leader's ideology subtype is unverified.
+已确认叛军意识形态：{0}	Rebel ideology confirmed: {0}
+请在国家列表选择所属阵营的成员或领导国。	Select a faction member or leader in the country list.
+所选国家已不属于待更名阵营，请刷新后重新选择。	The selected country no longer belongs to the faction to be renamed. Refresh and select again.
+阵营已经使用这个名称。	The faction already has this name.
+阵营更名 · {0} → {1} · 领导国 {2}	Rename faction · {0} → {1} · Leader {2}
+另一个阵营的名称也发生变化（领导国 {0}）。	Another faction's name also changed (leader {0}).
 更换领导国	Change leader
 添加成员	Add member
 移除成员	Remove member
@@ -461,7 +624,6 @@ AI 退出限制已处于该状态。	The AI exit restriction already has that se
 {0}。请在游戏核对实收数量与型号。	{0}. Check the actual quantity and model in-game.
 游戏已确认：{0}	Game confirmed: {0}
 政体或选举设置无法核验。	Could not verify ideology or election settings.
-快捷键冲突	Shortcut conflict
 请先暂停。	Pause the game first.
 关闭动作	Close
 指令详述来自游戏版本日志，游戏内容保留原样。	Game-provided text remains in the game's language.
@@ -471,7 +633,6 @@ AI 退出限制已处于该状态。	The AI exit restriction already has that se
 已保存「{0}」，包含领导国及 {1} 个成员。	Saved “{0}” with its leader and {1} members.
 已从本机文档识别 {0} / 19 条预设。游戏效果待实测。	Local documentation lists {0} of 19 presets. In-game effects require verification.
 请确认已进入本地单人非铁人存档。	Confirm that this is a local non-Ironman single-player save.
-建议先暂停。F8 可解锁科技并增加库存，部分效果会影响 AI。	Pause first. F8 may unlock technology and add stockpiles. Some effects also affect the AI.
 """
 ENGLISH = dict(line.split("\t", 1) for line in _MESSAGES.strip().splitlines())
 

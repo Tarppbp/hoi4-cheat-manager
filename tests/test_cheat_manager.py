@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from cheat_manager.model import (ADJUST, DEFAULT_PROFILE, FOCUS, ONCE, SWITCH, defaults, entry, execution_plan,
-                                 filtered_entries, load_config, load_hotkeys, save_config, validate_hotkeys)
+                                 filtered_entries, load_config, load_hotkeys, parse_hotkey, save_config)
 
 
 class PresetTest(unittest.TestCase):
@@ -53,12 +53,12 @@ class PresetTest(unittest.TestCase):
             config.entries[0] = entry("research 1", ONCE, False)
             config.entries.pop(1)
             config.entries.append(entry("fuel 25000", ADJUST))
-            config.hotkeys["all"] = "Ctrl+Shift+F4"
+            config.hotkeys["show"] = "Ctrl+Shift+F4"
             config.dark = False
             save_config(path, config)
             self.assertEqual(load_config(path), config)
             with self.assertRaises(ValueError):
-                validate_hotkeys(dict(config.hotkeys, off="shift+ctrl+f4"))
+                parse_hotkey("shift+ctrl+ctrl+f4")
             for unsafe in ("pp 9999\nxp 12", "run outside.txt", "savegame", "pp 1; xp 2", "load test"):
                 with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
                     entry(unsafe, ONCE)
@@ -66,18 +66,29 @@ class PresetTest(unittest.TestCase):
     def test_action_routing(self):
         config = defaults()
         plans = {action: [item.command for item in execution_plan(config.entries, action, set())]
-                 for action in config.hotkeys}
+                 for action in ("all", "off", "refill", "leader")}
         self.assertEqual(plans["all"][:2], ["research all", "sp_research_all"])
         self.assertEqual(plans["all"][-2:], ["ale 999999", "tp"])
         self.assertEqual(plans["leader"], ["gain_xp 10000"])
         self.assertEqual(plans["refill"], ["manpower", "cp 9999", "st 9999", "ws 9999", "pp 9999", "xp 9999", "ale 999999"])
         self.assertNotIn("research all", plans["off"])
 
-    def test_new_window_hotkey_migrates_without_replacing_custom_keys(self):
-        legacy = {name: key for name, key in defaults().hotkeys.items() if name != "show"}
-        legacy["all"] = "F6"
-        migrated = load_hotkeys(legacy)
-        self.assertEqual(migrated, dict(legacy, show="Ctrl+Shift+F6"))
+    def test_migration_keeps_only_the_main_window_shortcut(self):
+        legacy = {"all": "F6", "factions": "F7", "off": "invalid", "refill": "F10", "leader": "F11"}
+        self.assertEqual(load_hotkeys(legacy), {"show": "F6"})
+        self.assertEqual(load_hotkeys(dict(legacy, show="Ctrl+Shift+F6")), {"show": "Ctrl+Shift+F6"})
+        self.assertEqual(load_hotkeys(dict(legacy, show="invalid")), {"show": "F6"})
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "presets.json"
+            config = defaults()
+            config.entries[0] = entry("research 1", ONCE, False)
+            config.hotkeys = dict(legacy, show="Ctrl+Shift+F6")
+            save_config(path, config)
+            payload = path.read_bytes()
+            loaded = load_config(path)
+            self.assertEqual(loaded.entries, config.entries)
+            self.assertEqual(loaded.hotkeys, {"show": "Ctrl+Shift+F6"})
+            self.assertEqual(path.read_bytes(), payload)
 
 
 class FakeConsole:
@@ -280,10 +291,10 @@ class ConsoleTest(unittest.TestCase):
     def test_global_shortcut_is_forwarded_outside_game(self):
         from cheat_manager.win32 import HotkeyListener, KeyEvent
         listener = HotkeyListener.__new__(HotkeyListener)
-        listener.armed, listener.interrupt, listener.consumed = True, 0, {}
-        listener.bindings, listener.allowed = {(0, 0x77): "all"}, frozenset()
+        listener.interrupt, listener.consumed = 0, {}
+        listener.open_key, listener.allowed = (0, 0x75), frozenset()
         listener.dispatch = Mock()
-        event = KeyEvent(0x77, 0, 0, 0, 0)
+        event = KeyEvent(0x75, 0, 0, 0, 0)
         with patch("cheat_manager.win32.modifiers", return_value=0), patch("cheat_manager.win32.get_game", return_value=None), patch(
             "cheat_manager.win32.next_hook", return_value=0
         ):
@@ -295,7 +306,7 @@ class ConsoleTest(unittest.TestCase):
             self.assertEqual(listener.keyboard(0, 0x100, c.addressof(event)), 1)
             self.assertEqual(listener.keyboard(0, 0x100, c.addressof(event)), 1)
             self.assertEqual(listener.keyboard(0, 0x101, c.addressof(event)), 1)
-            listener.dispatch.assert_called_once_with("all", game, listener.interrupt)
+            listener.dispatch.assert_called_once_with(game, listener.interrupt)
 
     def test_console_toggle_and_submit_include_physical_scan_codes(self):
         from cheat_manager.win32 import GameInput
@@ -307,31 +318,29 @@ class ConsoleTest(unittest.TestCase):
             self.assertEqual([(event.value.keyboard.scan, event.value.keyboard.flags) for event in events],
                              [(scan, 8), (scan, 10)])
 
-    def test_window_hotkey_is_independent_of_arming_cheats(self):
+    def test_retired_shortcuts_are_forwarded_to_the_game(self):
         from cheat_manager.win32 import HotkeyListener, KeyEvent
         listener = HotkeyListener.__new__(HotkeyListener)
-        listener.armed, listener.interrupt, listener.consumed = False, 0, {}
-        listener.bindings, listener.allowed = {(0, 0x75): "show", (0, 0x77): "all"}, frozenset()
+        listener.interrupt, listener.consumed = 0, {}
+        listener.open_key, listener.allowed = (0, 0x75), frozenset()
         listener.dispatch = Mock()
-        window_key = KeyEvent(0x75, 0, 0, 0, 0)
-        cheat_key = KeyEvent(0x77, 0, 0, 0, 0)
         game = Mock()
         with patch("cheat_manager.win32.modifiers", return_value=0), patch(
             "cheat_manager.win32.next_hook", return_value=0
-        ), patch("cheat_manager.win32.get_game", return_value=None) as foreground:
-            self.assertEqual(listener.keyboard(0, 0x100, c.addressof(window_key)), 0)
-            foreground.return_value = game
-            self.assertEqual(listener.keyboard(0, 0x100, c.addressof(cheat_key)), 0)
-            self.assertEqual(listener.keyboard(0, 0x100, c.addressof(window_key)), 1)
-            self.assertEqual(listener.keyboard(0, 0x101, c.addressof(window_key)), 1)
-            listener.dispatch.assert_called_once_with("show", game, listener.interrupt)
+        ), patch("cheat_manager.win32.get_game", return_value=game) as foreground:
+            for key in range(0x76, 0x7B):
+                old_key = KeyEvent(key, 0, 0, 0, 0)
+                self.assertEqual(listener.keyboard(0, 0x100, c.addressof(old_key)), 0)
+                self.assertEqual(listener.keyboard(0, 0x101, c.addressof(old_key)), 0)
+            listener.dispatch.assert_not_called()
+            foreground.assert_not_called()
 
     def test_manager_hotkey_does_not_interrupt_running_job(self):
         from cheat_manager.win32 import HotkeyListener, KeyEvent, MouseEvent
         listener = HotkeyListener.__new__(HotkeyListener)
-        listener.armed, listener.interrupt, listener.consumed = False, 8, {}
+        listener.interrupt, listener.consumed = 8, {}
         listener.execution_pending = True
-        listener.bindings, listener.allowed = {(0, 0x75): "show"}, frozenset()
+        listener.open_key, listener.allowed = (0, 0x75), frozenset()
         listener.dispatch = Mock()
         window_key = KeyEvent(0x75, 0, 0, 0, 0)
         pointer = MouseEvent()

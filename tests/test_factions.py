@@ -4,7 +4,6 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
 from cheat_manager.factions import Faction, Operation, Options, decode_record, name_token, parse_snapshot, plan, snapshot_effect
-from cheat_manager.model import DEFAULT_KEYS, defaults, load_hotkeys
 
 
 class FactionEffectsTest(unittest.TestCase):
@@ -36,6 +35,41 @@ class FactionEffectsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan(self.snapshot, Operation("create", "CHI", title='}" log = "'), Options())
 
+    def test_rename_uses_the_selected_members_faction_even_during_war(self):
+        from unittest.mock import patch
+        from cheat_manager.faction_ui import FactionPanel
+
+        panel = FactionPanel.__new__(FactionPanel)
+        panel.snapshot, panel.window = self.snapshot, object()
+        panel.tr = lambda message: message
+        panel.selected_country, panel.selected_faction = Mock(return_value="D01"), Mock(return_value="SOV")
+        panel.submit = Mock()
+        with patch("cheat_manager.faction_ui.simpledialog.askstring", return_value="太平洋条约") as dialog:
+            panel.action("rename")
+        self.assertEqual(dialog.call_args.kwargs["initialvalue"], "北约")
+        operation = panel.submit.call_args.args[0]
+        self.assertEqual((operation.country, operation.leader), ("D01", "USA"))
+        approved = plan(self.snapshot, operation, Options(wartime_exit=False))
+        self.assertIn("USA = { set_faction_name", approved.command)
+        self.assertNotIn("SOV", approved.command)
+        self.assertIn("北约 → 太平洋条约 · 领导国 USA", approved.description)
+        self.assertTrue(approved.immediate_wars["D01"])
+        with self.assertRaisesRegex(ValueError, "已不属于"):
+            plan(self.snapshot, Operation("rename", "D01", "SOV", "错误阵营"), Options())
+
+    def test_rename_requires_reconfirmation_if_the_original_name_changed(self):
+        from cheat_manager.faction_session import FactionSession
+
+        operation = Operation("rename", "D01", "USA", "改名测试")
+        options = Options()
+        approved = plan(self.snapshot, operation, options)
+        session = FactionSession(Mock(), Path("ignored"))
+        refreshed = parse_snapshot(["F USA 新的北约" if row == "F USA 北约" else row for row in self.records])
+        session.snapshot = Mock(return_value=refreshed)
+        session.receive = Mock()
+        self.assertEqual(session.apply((operation, options, approved))[0], refreshed)
+        session.receive.assert_not_called()
+
     def test_dissolve_war_and_switches(self):
         for operation in (Operation("transfer", "D01", "SOV"), Operation("remove", "D01", "USA"),
                           Operation("dissolve", leader="USA")):
@@ -62,18 +96,12 @@ class FactionEffectsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "领导权"):
             plan(self.snapshot, Operation("transfer", "USA", "SOV"), Options(wartime_exit=True))
 
-    def test_preset_and_existing_config_migration(self):
+    def test_preset_applies_expected_membership(self):
         operation = Operation("preset", "SOV", title="北方協議 New", members=("D02",), enabled=True)
         preview = plan(self.snapshot, operation, Options())
         self.assertEqual(preview.expected["SOV"], Faction("SOV", "北方協議 New", ("D02", "SOV"), True))
         self.assertIn("remove_from_faction = FIN", preview.command)
         self.assertIn("add_to_faction = D02", preview.command)
-        original = {key: value for key, value in DEFAULT_KEYS.items() if key != "factions"}
-        original["all"] = "F7"
-        migrated = load_hotkeys(original)
-        self.assertEqual({key: migrated[key] for key in original}, original)
-        self.assertNotEqual(migrated["factions"], "F7")
-        self.assertEqual(len(defaults().entries), 19)
 
     def test_live_log_ignores_stale_reply_and_preserves_unicode(self):
         from cheat_manager.faction_session import FactionSession

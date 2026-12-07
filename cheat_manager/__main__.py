@@ -12,7 +12,7 @@ from cheat_manager.model import DATA
 def main():
     args = argparse.ArgumentParser(description="HOI4 Cheat Manager")
     args.add_argument("--audit", metavar="JSON", type=Path, help="运行本机离线命令审计")
-    args.add_argument("--background", action="store_true", help="等待游戏中的 F6 打开管理器")
+    args.add_argument("--background", action="store_true", help="等待游戏中的主界面快捷键")
     options = args.parse_args()
     if options.audit:
         info = save_audit(options.audit)

@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .console import BatchInterrupted, command_error, confirmed_focus, leader_selected, result_label
-from .model import ONCE, ADJUST, SWITCH, TARGET, NATIVE_SWITCHES, SPECS, execution_plan, focus_keys
+from .model import ONCE, ADJUST, SWITCH, TARGET, DEDICATED_CODES, NATIVE_SWITCHES, SPECS, execution_plan, focus_keys
 from .supply import SupplySession
 
 
@@ -59,6 +59,9 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
     for index, item in enumerate(plan):
         if progress:
             progress(f"正在处理 {item.command}", index - len(pending), len(plan))
+        if item.code in DEDICATED_CODES:
+            report(item.command, "已跳过", "请从专用界面填写目标并确认。")
+            continue
         if item.kind in (ONCE, ADJUST):
             registration = commands.get(item.code)
             research = item.canonical in {"research", "sp_research_all"}
@@ -69,6 +72,11 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
                 continue
             if item.code not in SPECS and not safe_custom(registration):
                 report(item.command, "已跳过", "无法确认是一次性指令，跳过。")
+                continue
+            if ((item.canonical in {"mastery", "sp_breakthrough"} and
+                 not re.fullmatch(r"[1-9][0-9]{0,8}(?: [A-Za-z_][A-Za-z0-9_]*)?", item.params))
+                    or (item.canonical == "instant_prepare" and item.params)):
+                report(item.command, "已跳过", "推荐指令的参数格式无效。")
                 continue
             if research:
                 flush()

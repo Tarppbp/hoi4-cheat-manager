@@ -109,7 +109,7 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
         elif item.kind == SWITCH:
             if item.canonical in NATIVE_SWITCHES:
                 flush()
-                confirmed = native_switch(console, item, action != "off", managed, report, request)
+                confirmed = native_switch(console, item, action != "off", managed, report)
                 if item.canonical == "tp":
                     map_ready = confirmed and action != "off"
                 continue
@@ -167,7 +167,7 @@ def research_receipt(item, lines):
     return any(re.search(pattern, line) for line in lines)
 
 
-def native_switch(console, item, enabled, managed, report, request):
+def native_switch(console, item, enabled, managed, report):
     name = item.canonical
     if item.params:
         report(item.command, "已跳过", "持续开关使用原生无参数指令，跳过。")
@@ -179,11 +179,15 @@ def native_switch(console, item, enabled, managed, report, request):
     if before != enabled:
         if enabled:
             managed.add(name)
-        output = request(item.command, lambda _: console.switch_state(name) is enabled, timeout=3)
-        if console.switch_state(name) is not enabled:
-            detail = result_label(output)
-            report(item.command, "游戏报错" if detail.startswith("游戏报错") else "已发送待核验",
-                   f"{detail}。未读到目标开关状态。")
+        submissions = console.submissions
+        try:
+            confirmed = console.request_switch(item.command, name, enabled)
+        except (OSError, RuntimeError, ValueError) as error:
+            if console.submissions != submissions:
+                report(item.command, "已发送待核验", f"已尝试提交，回执中断。{error}")
+            raise
+        if not confirmed:
+            report(item.command, "已发送待核验", "已发送，但未读到目标开关状态。")
             return False
     if enabled:
         managed.add(name)

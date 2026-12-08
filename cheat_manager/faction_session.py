@@ -109,7 +109,10 @@ class FactionSession:
             path.unlink(missing_ok=True)
 
     def handshake(self):
-        for transport in ("absolute", "relative", "inline"):
+        if getattr(self.console, "relative_run_verified", False) is True and self.console.profile == self.data:
+            self.transport = "relative"
+            return
+        for transport in ("relative", "absolute", "inline"):
             token = secrets.token_hex(8)
             commands = [f"eval_effect log = HFM_{token}_PING"]
             if self.receive(commands, token, "PING", transport, 2.5) is not None:
@@ -244,22 +247,30 @@ class FactionSession:
         except (OSError, RuntimeError, ValueError) as error:
             return before, SurrenderResult("已拒绝", str(error), request)
         pending = "定向投降已尝试提交，请在游戏核对和平会议与战争状态。"
+        opened = "游戏已开启和平会议，请在游戏内处理和谈。"
+        ended = f"已确认 {request.loser.tag} 与 {request.winner.tag} 停止交战。"
         score = None
         try:
             receipt = self.receive([command], token, "DONE", self.transport, 6) or []
             if "REJECTED" in receipt:
                 return before, SurrenderResult("已拒绝", "交战或和平会议状态已变化，本次未提交。", request)
             score = conference_score(receipt) if "STARTED" in receipt and request.score_percent else None
+            # The game may immediately close its console when the conference screen opens.
+            if "STARTED" in receipt and request.score_percent and "OPENED" in receipt:
+                return before, SurrenderResult("已确认", opened, request, score)
+            if "STARTED" in receipt and not request.score_percent and "WAR_ENDED" in receipt:
+                return before, SurrenderResult("已确认", ended, request)
             after = self.read_surrender(request.loser.tag)
         except (OSError, RuntimeError, ValueError):
             return None, SurrenderResult("待核验", pending, request, score)
+        if "STARTED" in receipt and request.score_percent and after.in_conference:
+            return before, SurrenderResult("已确认", opened, request, score)
         if "STARTED" in receipt and request.winner.tag not in after.enemies:
             try:
                 refreshed = self.snapshot()
             except (OSError, RuntimeError, ValueError):
                 refreshed = None
-            message = f"已确认 {request.loser.tag} 与 {request.winner.tag} 停止交战。"
-            return refreshed, SurrenderResult("已确认", message, request, score)
+            return refreshed, SurrenderResult("已确认", ended, request, score)
         return before, SurrenderResult("待核验", pending, request, score)
 
     def refresh_country_name(self, key, expected):

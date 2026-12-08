@@ -16,6 +16,7 @@ from .console import Console, OCR
 from .country_editing import CountryEdit, catalog as country_catalog
 from .faction_session import FactionSession, chinese_aliases, game_data
 from .faction_ui import FactionPanel
+from .feedback import result_recovery, run_recovery
 from .forces import LABELS as FORCE_LABELS, ForceSession, equipment_catalog
 from .i18n import LANGUAGES, translate
 from .model import (ADJUST, CONSOLE_KEYS, DATA, DEDICATED_CODES, DEFAULT_PROFILE, KINDS, ONCE, PRESETS,
@@ -87,6 +88,7 @@ class App:
         self.force_pending = None
         self.main_was_maximized = True
         self.ui_game = None
+        self.next_connection_poll = 0.0
         self.confirmed_game = None
         self.managed = set()
         self.session = None
@@ -106,6 +108,7 @@ class App:
         self.listener = HotkeyListener(lambda *event: self.events.put(("open_manager", event)))
         self.listener.open_key = parse_hotkey(self.config.hotkeys["show"])
         self.status = DisplayText(self, "正在读取 Steam 安装信息。")
+        self.connection = DisplayText(self)
         self.details = DisplayText(self)
         self.selected_command = tk.StringVar()
         self.selected_label = DisplayText(self)
@@ -213,8 +216,7 @@ class App:
 
         controls = ttk.Frame(body)
         controls.pack(fill="x", pady=(4, 0))
-        ttk.Label(controls, text=self.tr("游戏内按 {0} 打开").format(self.config.hotkeys["show"]), style="Muted.TLabel",
-                  font=self.face(18)).pack(side="left")
+        self.refresh_connection_label()
         scale = ttk.Combobox(controls, values=tuple(f"{size}%" for size in UI_SCALES), state="readonly", width=5,
                              style="Toolbar.TCombobox")
         scale.set(f"{self.config.ui_scale}%")
@@ -226,6 +228,9 @@ class App:
         ttk.Button(controls, text=self.tr("快捷键设置"), command=self.settings, width=0,
                    style="Toolbar.TButton").pack(side="right", padx=(0, 7))
         self.mode_text.set("浅色" if self.config.dark else "深色")
+        connection = ttk.Label(controls, textvariable=self.connection, style="Muted.TLabel", font=self.face(16))
+        connection.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        connection.bind("<Configure>", lambda event: connection.configure(wraplength=max(1, event.width - 4)))
 
         actions = ttk.Frame(body)
         actions.pack(fill="x", pady=(8, 6))
@@ -509,12 +514,14 @@ class App:
             self.result_card.pack(after=self.footer, side="bottom", fill="x", pady=(5, 0))
         title = self.tr(self.results_title)
         if self.results_outcome == "正在执行…":
-            self.result_caption.configure(text=self.tr("正在处理 · {0}").format(title), style="Card.TLabel")
+            phase = "等待游戏回到前台 · {0}" if self.cheat_pending else "正在执行 · {0}"
+            self.result_caption.configure(text=self.tr(phase).format(title), style="Card.TLabel")
             self.result_button.state(["disabled"])
             return
         confirmed = sum(result.status == "已确认" for result in self.latest_results.values())
         total = len(self.latest_results)
-        caption = self.tr("上次 · {0}").format(title) + "   " + self.tr("已确认 {0}/{1}").format(confirmed, total)
+        phase = "已收到核验结果 · {0}" if confirmed else "执行已结束 · {0}"
+        caption = self.tr(phase).format(title) + "   " + self.tr("已确认 {0}/{1}").format(confirmed, total)
         attention = total - confirmed
         if attention:
             caption += "   " + self.tr("需查看 {0} 项").format(attention)
@@ -539,7 +546,9 @@ class App:
         summary = "  ·  ".join(f"{self.tr(status)} {counts[status]}" for status in RESULT_ORDER if counts[status])
         ttk.Label(form, text=summary, style="Muted.TLabel", wraplength=width, justify="left").grid(
             row=1, columnspan=2, sticky="w", pady=(3, 2))
-        ttk.Label(form, text=self.tr(self.results_outcome), justify="left", style="Muted.TLabel",
+        recovery = run_recovery(self.results_outcome)
+        summary_lines = "\n".join(self.tr(line) for line in (self.results_outcome, recovery) if line)
+        ttk.Label(form, text=summary_lines, justify="left", style="Muted.TLabel",
                   wraplength=width).grid(row=2, columnspan=2, sticky="w", pady=(0, 8))
         filters = ttk.Frame(form)
         filters.grid(row=4, columnspan=2, sticky="ew", pady=(6, 0))
@@ -554,17 +563,51 @@ class App:
         palette = COLORS[self.config.dark]
         for status in ("已发送待核验", "游戏报错", "未执行"):
             table.tag_configure(status, foreground=palette["warning"])
-        details = tk.Text(form, height=3, width=1, wrap="word", relief="flat", background=palette["card"],
+        report_area = ttk.Frame(form)
+        report_area.grid(row=5, columnspan=2, sticky="ew", pady=(4, 0))
+        details = tk.Text(report_area, height=4, width=1, wrap="word", relief="flat", background=palette["card"],
                           foreground=palette["ink"], font=self.face(18), padx=8, pady=6, state="disabled")
-        details.grid(row=5, columnspan=2, sticky="ew", pady=(4, 0))
-        ttk.Button(form, text=self.tr("关闭"), command=window.destroy).grid(row=6, columnspan=2, sticky="e", pady=(8, 0))
+        detail_scroll = ttk.Scrollbar(report_area, command=details.yview)
+        details.configure(yscrollcommand=detail_scroll.set)
+        detail_scroll.pack(side="right", fill="y")
+        details.pack(side="left", fill="both", expand=True)
+        buttons = ttk.Frame(form)
+        buttons.grid(row=6, columnspan=2, sticky="ew", pady=(8, 0))
+        feedback = tk.StringVar(master=window)
+
+        def copy_result():
+            if not table.selection():
+                return
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(details.get("1.0", "end-1c"))
+            except tk.TclError:
+                feedback.set(self.tr("复制失败，请重试。"))
+            else:
+                feedback.set(self.tr("已复制该条结果。"))
+
+        copy_button = ttk.Button(buttons, text=self.tr("复制本条结果"), command=copy_result,
+                                 width=0, style="Toolbar.TButton")
+        copy_button.pack(side="left")
+        ttk.Label(buttons, textvariable=feedback, style="Muted.TLabel", font=self.face(16)).pack(
+            side="left", padx=(8, 0))
+        ttk.Button(buttons, text=self.tr("关闭"), command=window.destroy, width=0,
+                   style="Toolbar.TButton").pack(side="right")
 
         def select(_=None):
             selection = table.selection()
             detail = ""
             if selection:
                 row = rows[int(selection[0])]
-                detail = f"{row.command}\n{self.tr(row.detail)}"
+                lines = [f"{row.command}  ·  {self.tr(row.status)}", self.tr(row.detail)]
+                if row.status == "未执行" and (recovery or self.results_outcome.startswith(("未发送", "执行中断"))):
+                    lines.append(self.tr(self.results_outcome))
+                hint = result_recovery(row, self.results_outcome)
+                if hint:
+                    lines.append(self.tr(hint))
+                detail = "\n".join(lines)
+            copy_button.state(["!disabled" if selection else "disabled"])
+            feedback.set("")
             details.configure(state="normal")
             details.delete("1.0", "end")
             details.insert("1.0", detail)
@@ -966,6 +1009,7 @@ class App:
         if self.busy or self.cheat_pending or self.faction_pending or self.force_pending:
             return
         self.ui_game = game
+        self.refresh_connection_label()
         self.status.set("已连接游戏窗口。执行前请暂停游戏。")
         self.show_main()
 
@@ -987,7 +1031,14 @@ class App:
             return None
         if not self.ui_game or not self.ui_game.valid():
             self.ui_game = find_game(self.listener.allowed)
+        self.refresh_connection_label()
         return self.ui_game
+
+    def refresh_connection_label(self):
+        state = "已找到游戏窗口" if self.ui_game else "未连接游戏"
+        message = f"{state}  ·  {self.config.hotkeys['show']}"
+        if self.connection.raw != message:
+            self.connection.set(message)
 
     def return_to_game(self):
         game = self.game_for_ui()
@@ -1072,9 +1123,9 @@ class App:
                                for command in execution_rows(config.entries, action, managed)}
         self.results_title = CHEAT_BUTTONS[action]
         self.results_outcome = "正在执行…"
-        self.refresh_result_card()
         self.listener.execution_pending = True
         self.cheat_pending = (action, game, config, FocusHandoff(time.monotonic() + 8))
+        self.refresh_result_card()
         self.overlay.begin(game, CHEAT_BUTTONS[action])
         self.status.set("等待游戏回到前台并松开键鼠…")
         self.handoff_to_game(game)
@@ -1222,7 +1273,8 @@ class App:
                 ocr = OCR()
                 try:
                     asset = source / "gfx/interface/console_win_bg.dds"
-                    with Console(keyboard, asset, ocr, CONSOLE_KEYS[config.console_key], inventory["version"]) as console:
+                    with Console(keyboard, asset, ocr, CONSOLE_KEYS[config.console_key], inventory["version"],
+                                 profile=profile) as console:
                         session = ForceSession(console, profile)
                         current = session.preview(service, catalog, modules)
                         if approved is None:
@@ -1279,6 +1331,7 @@ class App:
             self.managed.clear()
         self.busy = True
         self.status.set(f"正在执行 · {CHEAT_BUTTONS[action]}")
+        self.refresh_result_card()
         self.overlay.update("正在连接控制台并确认游戏版本…")
         inventory = self.inventory
 
@@ -1563,6 +1616,10 @@ class App:
         if self.exiting and not self.busy:
             self.root.destroy()
             return
+        now = time.monotonic()
+        if not self.exiting and now >= self.next_connection_poll and self.root.state() in {"normal", "zoomed"}:
+            self.next_connection_poll = now + 1.0
+            self.game_for_ui()
         self.overlay.tick(COLORS[self.config.dark])
         self.root.after(45, self.poll)
 

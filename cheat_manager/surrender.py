@@ -8,6 +8,7 @@ from .factions import Country, branch, scope, tag
 
 
 DEFAULT_SCORE_PERCENT = 100
+OUTSIDE_CONFERENCE = "NOT = { is_in_peace_conference = yes }"
 
 
 @dataclass(frozen=True)
@@ -96,14 +97,16 @@ def checked_surrender(request, state, countries):
 
 def surrender_effect(request, token):
     losing, winning = tag(request.loser.tag), tag(request.winner.tag)
-    checks = "exists = yes is_ironman = no has_capitulated = no is_in_peace_conference = no"
-    guard = f"exists = yes has_war_with = {losing} is_in_peace_conference = no {scope(losing, checks)}"
+    checks = f"exists = yes is_ironman = no has_capitulated = no {OUTSIDE_CONFERENCE}"
+    guard = f"exists = yes has_war_with = {losing} {OUTSIDE_CONFERENCE} {scope(losing, checks)}"
     ratio = Decimal(request.score_percent) / 100
     conference = (f"start_peace_conference = {{ tag = {losing} score_factor = {ratio:.2f} "
                   f"winner_scope = LIMITED loser_scope = LIMITED }} log = HFM_{token}_STARTED")
     if request.score_percent:
         conference += " " + branch("is_in_peace_conference = yes pc_is_on_winning_side = yes",
-                                  f"log = HFM_{token}_SCORE_[?pc_total_score|0]")
+                                  f"log = HFM_{token}_OPENED log = HFM_{token}_SCORE_[?pc_total_score|0]")
+    else:
+        conference += " " + branch(f"NOT = {{ has_war_with = {losing} }}", f"log = HFM_{token}_WAR_ENDED")
     return scope(winning, branch(guard, conference, f"log = HFM_{token}_REJECTED"))
 
 

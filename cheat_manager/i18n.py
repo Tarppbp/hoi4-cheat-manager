@@ -96,8 +96,6 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 本次执行结果	Last run results
 查看结果	View results
 执行并返回游戏	Run and return to game
-正在处理 · {0}	Running · {0}
-上次 · {0}	Last run · {0}
 已确认 {0}/{1}	Confirmed {0}/{1}
 需查看 {0} 项	{0} to review
 仅显示需查看	Only items to review
@@ -127,6 +125,7 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 当前版本无法确认支持绝对设置，状态未知。	This build's explicit on/off support is unverified. The setting is unknown.
 已发送一次，回读失败。{0}	Sent once. Readback failed. {0}
 无法确认当前输入法能完整输入控制台指令，请切换到英文键盘再试。	Console input could not be verified with this input method. Switch to an English keyboard and try again.
+游戏未返回输入校验回执。请确认已进入非铁人单人地图，并用英文键盘重试。	The game did not confirm console input. Load a non-Ironman single-player map and retry with an English keyboard.
 确认当前会话	Confirm game session
 保存失败	Save failed
 无法保存方案	Cannot save preset
@@ -155,7 +154,25 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 指令详情	Command details
 详情	Details
 阵营管理	Factions
-游戏内按 {0} 打开	Open in-game · {0}
+未连接游戏	No game window
+已找到游戏窗口	Game window found
+等待游戏回到前台 · {0}	Waiting for game · {0}
+已收到核验结果 · {0}	Game results verified · {0}
+执行已结束 · {0}	Run ended · {0}
+复制本条结果	Copy this result
+复制失败，请重试。	Could not copy. Try again.
+已复制该条结果。	Result copied.
+重新进入本地非铁人单人地图，再从游戏内打开管理器。	Re-enter a local non-Ironman single-player map, then open the manager from the game.
+切回游戏并确认地图在前台，再打开管理器。先核对本轮已经发送的项目。	Return to the game map, then open the manager. Check the items already sent in this run first.
+确认后松开键盘和鼠标，等游戏内进度提示结束。先核对本轮已经发送的项目。	After confirming, release the keyboard and mouse and wait for in-game progress to finish. Check the items already sent first.
+先关闭游戏控制台，再到「快捷键设置」核对控制台键。	Close the game console, then check its key in Shortcut settings.
+请进入本地非铁人单人地图并暂停，再打开管理器。	Enter and pause a local non-Ironman single-player map, then open the manager.
+先在游戏中核对当前状态，再决定是否需要手动重复。	Check the current state in the game before deciding whether to repeat the command.
+先在游戏里选中一名陆军将领，再点「增加将领经验」。	Select an army leader in the game, then choose Leader XP.
+请在游戏里核对该开关效果。管理器需要读到状态才能切换。	Check the toggle in the game. The manager needs to read its current state before changing it.
+先查看本次结果中的科研指令，再核对已解锁的装备。	Review the research commands from this run, then check which equipment is unlocked.
+在地图调试信息中确认省份 ID，再编辑传送指令。	Check the province ID in the map debug information, then edit the teleport command.
+根据游戏报错核对指令参数和目标。	Use the game error to check the command parameters and target.
 返回游戏	Back to game
 已勾选	Selected
 未勾选	Not selected
@@ -433,6 +450,7 @@ AI 影响范围待实测；已取得目标不会撤销	AI effects still need tes
 当前游戏状态不符合操作条件。	The current game state does not meet the conditions for this operation.
 游戏已确认理念变更。	The game confirmed the idea change.
 游戏已确认两国白和平。	The game confirmed white peace between the countries.
+游戏已开启和平会议，请在游戏内处理和谈。	The game opened a peace conference. Complete the negotiations in-game.
 确认定向投降	Confirm surrender
 提交投降	Submit surrender
 投降国：{0}	Surrendering country: {0}

@@ -9,6 +9,7 @@ from worldgen.catalog import effective_files, group
 from worldgen.pdx import load
 
 from .factions import Country, branch, scope, tag
+from .surrender import OUTSIDE_CONFERENCE
 
 
 MAP_ACTIONS = {"owner": "更改州归属", "control": "更改省份控制"}
@@ -209,8 +210,7 @@ def target_effect(request, token):
     prefix = f"HFM_{token}"
     if code == "whitepeace":
         second = tag(request.opponent.tag)
-        guards = (f"has_war_with = {second} {scope(second, 'exists = yes is_in_peace_conference = no')} "
-                  "is_in_peace_conference = no")
+        guards = f"has_war_with = {second} {scope(second, f'exists = yes {OUTSIDE_CONFERENCE}')} {OUTSIDE_CONFERENCE}"
         effect, confirmed = f"white_peace = {{ tag = {second} }}", f"NOT = {{ has_war_with = {second} }}"
     elif code in {"add_ideas", "remove_ideas"}:
         effect = f"{code} = {request.script_id}"

@@ -27,10 +27,12 @@ class SurrenderTests(unittest.TestCase):
         command = surrender_effect(self.request, "0123456789abcdef")
         self.assertTrue(command.startswith("USA = { if = { limit = { exists = yes has_war_with = D01"))
         self.assertIn("D01 = { exists = yes is_ironman = no has_capitulated = no", command)
+        self.assertEqual(command.count("NOT = { is_in_peace_conference = yes }"), 2)
         self.assertNotIn("surrender_progress", command)
         self.assertIn("start_peace_conference = { tag = D01 score_factor = 0.50 winner_scope = LIMITED loser_scope = LIMITED }", command)
         self.assertIn("pc_is_on_winning_side = yes", command)
         self.assertIn("SCORE_[?pc_total_score|0]", command)
+        self.assertIn("HFM_0123456789abcdef_OPENED", command)
         self.assertNotIn("set_variable", command)
         self.assertNotIn("D01 = { start_peace_conference", command)
 
@@ -51,6 +53,7 @@ class SurrenderTests(unittest.TestCase):
         checked_surrender(self.request, replace(self.state, progress=None), self.snapshot.countries)
         zero = surrender_effect(replace(self.request, score_percent=0), "0123456789abcdef")
         self.assertIn("score_factor = 0.00", zero)
+        self.assertIn("HFM_0123456789abcdef_WAR_ENDED", zero)
         self.assertNotIn("SCORE_", zero)
         self.assertIn("score_factor = 1.00", surrender_effect(Surrender(self.loser, self.recipient), "0123456789abcdef"))
 
@@ -69,6 +72,26 @@ class SurrenderTests(unittest.TestCase):
         self.assertIn("已确认 D01 与 USA 停止交战", report.message)
         self.assertEqual((report.status, report.request, report.score), ("已确认", self.request, 1234))
         session.receive.assert_called_once()
+
+    def test_verifies_open_conference_even_before_the_war_ends(self):
+        session = FactionSession(Mock(), Path("ignored"))
+        session.snapshot = Mock(return_value=self.snapshot)
+        session.read_surrender = Mock(side_effect=[self.state, replace(self.state, in_conference=True)])
+        session.receive = Mock(return_value=["STARTED", "SCORE 180"])
+        report = session.start_surrender(self.request)[1]
+        self.assertIn("已开启和平会议", report.message)
+        self.assertEqual((report.status, report.score), ("已确认", 180))
+        session.receive.assert_called_once()
+
+    def test_accepts_native_open_receipt_without_reopening_console(self):
+        session = FactionSession(Mock(), Path("ignored"))
+        session.snapshot = Mock(return_value=self.snapshot)
+        session.read_surrender = Mock(side_effect=[self.state, RuntimeError("console closed")])
+        session.receive = Mock(return_value=["STARTED", "OPENED", "SCORE 0"])
+        report = session.start_surrender(self.request)[1]
+        self.assertIn("已开启和平会议", report.message)
+        self.assertEqual((report.status, report.score), ("已确认", 0))
+        session.read_surrender.assert_called_once_with(self.loser.tag)
 
     def test_stale_selection_or_missing_receipt_never_resubmits(self):
         session = FactionSession(Mock(), Path("ignored"))

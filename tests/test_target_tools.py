@@ -112,7 +112,9 @@ class TargetToolsTests(unittest.TestCase):
     def test_dedicated_commands_verify_target_and_guard_peace(self):
         action = TargetCommand("whitepeace", self.chi, self.jap)
         checked_target(action, self.snapshot)
-        self.assertIn("has_war_with = JAP", target_effect(action, "token"))
+        peace = target_effect(action, "token")
+        self.assertIn("has_war_with = JAP", peace)
+        self.assertEqual(peace.count("NOT = { is_in_peace_conference = yes }"), 2)
         with self.assertRaisesRegex(ValueError, "不同"):
             checked_target(replace(action, opponent=self.chi), self.snapshot)
         with self.assertRaisesRegex(ValueError, "玩家国"):

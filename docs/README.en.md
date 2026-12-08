@@ -1,8 +1,8 @@
 # HOI4 Cheat Manager · Quick start
 
-[Download for Windows x64](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [简体中文](../README.md)
+[Stable Windows x64 download](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [1.0 release candidate](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.0-rc.1) · [简体中文](../README.md)
 
-Microsoft Defender scanned the v0.1.5 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v0.1.5/HOI4-Cheat-Manager-v0.1.5-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v0.1.5)
+Microsoft Defender scanned the 1.0 RC Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.1/HOI4-Cheat-Manager-v1.0.0-rc.1-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.1/SHA256SUMS.txt)
 
 ![English desktop interface](main-window-en.png)
 
@@ -26,4 +26,4 @@ Select a country and open **Edit country** to change its current ruling ideology
 
 Use **Territory** to search for a state or land province by place name or ID, check the current owner or controller, and preview the recipient. The result shows what the game reported after the attempt. The country tools also provide civil-war and directed-surrender forms. Review the recipient and score share before submitting a surrender.
 
-The v0.1.4 desktop flows and release source were tested on Windows. The new territory, civil-war and directed-surrender effects still await verification in a separate game save. The tool is intended for local, single-player non-Ironman use.
+The 1.0 RC public source passed 65 unit tests. The extracted Windows package started with Chinese and English profiles and retained all 19 defaults. In a separate Road to 56 save, faction refresh worked and `nocb` and `tp` stayed enabled across two runs. Earlier game tests checked territory, faction names and civil war after reloading, and opened a peace conference from the Windows form. Physical F6 input, each default's in-game effect, score shares from a war with earned points, and AI-initiated faction departures still await release testing.

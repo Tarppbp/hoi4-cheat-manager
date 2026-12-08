@@ -1,6 +1,7 @@
 """Recognize the live console, submit commands and verify fresh output."""
 
 import base64
+from contextlib import contextmanager
 from difflib import SequenceMatcher
 from io import BytesIO
 from pathlib import Path
@@ -25,6 +26,9 @@ class BatchInterrupted(Interrupted):
 
 class OCR:
     def __init__(self):
+        self.process = None
+
+    def start(self):
         powershell = Path(os.environ["WINDIR"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         script = Path(__file__).with_name("ocr.ps1")
         self.process = subprocess.Popen([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive",
@@ -57,6 +61,8 @@ class OCR:
         return line
 
     def lines(self, image):
+        if self.process is None:
+            self.start()
         data = BytesIO()
         image.save(data, "PNG", compress_level=1)
         self.process.stdin.write(base64.b64encode(data.getvalue()) + b"\n")
@@ -65,11 +71,14 @@ class OCR:
         return normalized(text)
 
     def close(self):
+        if self.process is None:
+            return
         if self.process.poll() is None:
             self.process.kill()
         self.process.wait(timeout=3)
         self.process.stdin.close()
         self.process.stdout.close()
+        self.process = None
 
 
 def normalized(text):
@@ -110,19 +119,22 @@ class ConsoleImage:
         import cv2
         import numpy as np
 
-        gray = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY)
         w, h = image.size
         # The console is left-aligned by the game. Limit the search to that half.
-        region = gray[:, :max(250, w // 2)]
-        offsets = (0, 0)
+        region_bounds = (0, 0, min(w, max(250, w // 2)), h)
         templates = self.templates
         if self.previous:
             last_x, last_y, template = self.previous
             x0, y0 = max(0, last_x - 14), max(0, last_y - 14)
             height, width = template[0].shape
-            region = gray[y0:last_y + height + 15, x0:last_x + width + 15]
-            offsets = (x0, y0)
+            right, bottom = min(w, last_x + width + 15), min(h, last_y + height + 15)
+            if x0 >= right or y0 >= bottom:
+                self.previous = None
+                return self.bounds(image)
+            region_bounds = (x0, y0, right, bottom)
             templates = (template,)
+        region = cv2.cvtColor(np.asarray(image.crop(region_bounds)), cv2.COLOR_RGB2GRAY)
+        offset_x, offset_y = region_bounds[:2]
         best = None
         for template in templates:
             icon, mask, scale = template
@@ -133,7 +145,7 @@ class ConsoleImage:
             scores[~np.isfinite(scores)] = 2
             score, _, location, _ = cv2.minMaxLoc(scores)
             if score < .073 and (not best or score < best[0]):
-                best = (score, location[0] + offsets[0], location[1] + offsets[1], template)
+                best = (score, location[0] + offset_x, location[1] + offset_y, template)
         if not best:
             if self.previous:
                 self.previous = None
@@ -156,6 +168,7 @@ class Console:
         self.version = version
         self.opened = False
         self.probe = None
+        self.relative_run_verified = False
         self.switches = switches
         self.profile = profile
         self.submissions = 0
@@ -186,40 +199,58 @@ class Console:
         self.expect_frame(True)
         self.opened = True
         try:
-            def can_read(lines):
-                return version_seen(lines, self.version)
-
-            # Unicode input does not depend on the user's active IME or keyboard layout.
-            self.input.physical = False
-            if not can_read(self.request("version", can_read)) and not latest_version(self.read(), self.version):
-                self.input.physical = True
-                if not can_read(self.request("version", can_read)) and not latest_version(self.read(), self.version):
-                    raise RuntimeError("无法从游戏控制台确认当前版本和本地会话。")
-                if not self.physical_input_verified():
-                    raise RuntimeError("无法确认当前输入法能完整输入控制台指令，请切换到英文键盘再试。")
+            self.verify_input()
         except BaseException:
             self.__exit__()
             raise
         return self
 
-    def physical_input_verified(self):
-        if not self.profile:
-            return False
-        marker = f"HCM_INPUT_{secrets.token_hex(8)}".encode("ascii")
+    def verify_input(self):
+        self.input.physical = False
+        self.relative_run_verified = False
+        self.probe = None
+        if self.profile:
+            # The launcher's audit identifies the executable. A fresh game log receipt proves
+            # that this console accepted input even when its version history is unchanged.
+            for physical in (False, True):
+                self.input.physical = physical
+                if self.input_receipt(batch=True):
+                    self.relative_run_verified = self.probe = True
+                    return
+                if self.input_receipt(batch=False):
+                    return
+            self.input.physical = False
+            raise RuntimeError("游戏未返回输入校验回执。请确认已进入非铁人单人地图，并用英文键盘重试。")
+        if not version_seen(self.request("version", lambda lines: version_seen(lines, self.version)), self.version):
+            raise RuntimeError("无法从游戏控制台确认当前版本和本地会话。")
+
+    def input_receipt(self, batch):
+        marker = f"hcm_input_{secrets.token_hex(8)}".encode("ascii")
+        probe = f"eval_effect if = {{ limit = {{ is_ironman = no }} log = {marker.decode('ascii')} }}"
         try:
             with (self.profile / "logs/game.log").open("rb") as log:
                 log.seek(0, 2)
-                self.submit(f"eval_effect log = {marker.decode('ascii')}")
-                end = time.monotonic() + 2.5
-                tail = b""
-                while time.monotonic() < end:
-                    self.input.guard()
-                    tail += log.read()
-                    if marker in tail:
-                        return True
-                    time.sleep(.1)
+                if batch:
+                    with self.staged_command([probe]) as command:
+                        if command:
+                            self.submit(command)
+                            return self.wait_for_input_receipt(log, marker)
+                else:
+                    self.submit(probe)
+                    return self.wait_for_input_receipt(log, marker)
         except OSError:
             return False
+        return False
+
+    def wait_for_input_receipt(self, log, marker):
+        end = time.monotonic() + 2
+        tail = b""
+        while time.monotonic() < end:
+            self.input.guard()
+            tail += log.read()
+            if marker in tail:
+                return True
+            time.sleep(.1)
         return False
 
     def __exit__(self, *_):
@@ -259,17 +290,31 @@ class Console:
     def submit(self, command, check_frame=True):
         if check_frame and not self.alive():
             raise Interrupted("控制台已关闭，未发送命令。")
-        self.input.text(command)
+        # The game can drop characters when an entire line lands in one Windows input burst.
+        for start in range(0, len(command), 4):
+            self.input.text(command[start:start + 4])
+            time.sleep(.025)
         time.sleep(.10)
         self.input.guard()
         self.submissions += 1
         self.input.tap(0x0D)
 
+    def request_switch(self, command, name, enabled, timeout=3.0):
+        self.submit(command)
+        deadline = time.monotonic() + timeout
+        while True:
+            state = self.switch_state(name)
+            if state is enabled:
+                return True
+            if state is None or time.monotonic() >= deadline:
+                return False
+            time.sleep(.06)
+
     def alive(self):
         return self.frame()[1] is not None
 
     def batch(self, commands, on_send):
-        # Probe with read-only help through the same path format as a real batch.
+        # The input handshake can already have verified this exact run transport.
         if self.probe is None:
             def probe_reply(lines):
                 return any("freely activating any focuses" in line for line in lines) and not command_error(lines)
@@ -310,18 +355,24 @@ class Console:
         return [(command, "批处理结束，单项效果待核验。") for command in commands]
 
     def run_file(self, commands, expect, timeout):
+        with self.staged_command(commands) as command:
+            return self.request(command, expect, timeout) if command else []
+
+    @contextmanager
+    def staged_command(self, commands):
         directory = self.profile or DATA / "batches"
         directory.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", newline="\n", prefix="hcm_",
+        with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", newline="\n", prefix="hcm",
                                          suffix=".txt", dir=directory, delete=False) as file:
             path = Path(file.name)
             file.write("\n".join(commands) + "\n")
         try:
             value = path.name if self.profile else path.as_posix()
             if not value.isascii():
-                return []
-            token = f'"{value}"' if " " in value else value
-            return self.request(f"run {token}", expect, timeout)
+                yield None
+            else:
+                token = f'"{value}"' if " " in value else value
+                yield f"run {token}"
         finally:
             path.unlink(missing_ok=True)
 
@@ -348,18 +399,6 @@ def version_seen(lines, version):
             components = re.split(r"\s*\.\s*|\s+", digits)
             if ".".join(components) == version:
                 return True
-    return False
-
-
-def latest_version(lines, version):
-    """Repeated queries can leave identical version output in the visible history."""
-    if any("console not available" in line for line in lines):
-        return False
-    for line in reversed(lines):
-        if "unknown command" in line or "invalid argument" in line:
-            return False
-        if "current version is" in line:
-            return version_seen([line], version)
     return False
 
 

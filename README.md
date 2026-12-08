@@ -2,9 +2,9 @@
 
 面向 Windows 版《钢铁雄心 IV》的中文桌面工具。进入本地非铁人单人地图后按 **F6** 调出大字面板，点按钮执行预设作弊、补充燃油、按中文名补指定装备、管理阵营，或分别预览三军军备升级。程序通过原生游戏控制台执行操作，控制台图像由 Windows OCR 在本机处理。运行时无需 Codex、AI API 或另装 Python。
 
-[下载 Windows x64 便携版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
+[下载 Windows x64 稳定版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [下载 1.0 RC 候选版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.0-rc.1) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
 
-Microsoft Defender 已扫描 v0.1.5 的 Windows x64 ZIP 及全部解压文件，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v0.1.5/HOI4-Cheat-Manager-v0.1.5-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v0.1.5)
+Microsoft Defender 已扫描 1.0 RC 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.1/HOI4-Cheat-Manager-v1.0.0-rc.1-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.1/SHA256SUMS.txt)
 
 [English guide](docs/README.en.md)
 
@@ -122,11 +122,13 @@ F6 是唯一的管理器快捷键，可在「快捷键设置」中更改，仅�
 
 - Windows 11、Steam 游戏 **1.20.1.0 / Build 26921304**。实机使用《56 之路》中文版及汉化补全，持续性开关成功读回开、关状态。其他游戏构建需要重新验证，未识别的开关会跳过。
 - 引擎实测通过创建、更名、管理成员、移交领导、转移、解散、预设和战时退出，并核对存档重载与继续推进后的阵营及战争状态。
-- 引擎回读验证了陆军和空军装备入库、海军生产线写入和重复提交拦截。逐师、逐联队最终领用，以及地图传送落点和具体外交按钮的完整界面验证仍待完成。
+- 引擎回读验证了陆军和空军装备入库、海军生产线写入和重复提交拦截。逐师、逐联队最终领用仍待验证。
 - v0.1.1 在独立《56 之路》中文版存档中核对了燃油 **0 → 25,000**、指定摩托化装备 **3,074 → 3,211**，对照的支援装备保持 **1,270**。桌面界面验证了中文筛选、选型和数量输入，库存结果由独立引擎回读。
 - v0.1.3 通过真实控制台验证了 `tp`、`nocb` 和三项国策连续开启两次后依然开启，并可关闭。独立《56 之路》中文版存档回读确认了科研先于高级装备发放，燃油和指定装备补给量正确，政体、调过的自治比例和中文国名重载后保留。新增国名的即时刷新实测未读到新文本，重启加载后可应用。
-- v0.1.4 的发布源码通过 **60 项单元测试**。中英文、深浅色和 150% 字号下已进行桌面验收。新增的领土、内战、定向投降效果仍待独立存档实机验证。
+- v0.1.4 的发布源码通过 **60 项单元测试**。中英文、深浅色和 150% 字号下已进行桌面验收。
 - v0.1.5 在 960 × 660、150% 字号下验证了五个主操作、指令列表、离线预览和结果查看。发布源码通过 **60 项单元测试**，Windows x64 便携包已验证启动。
+- 1.0 RC 的公开源码通过 **65 项单元测试**，便携包解压后通过中英文启动核对，保留 19 条默认预设。独立《56 之路》档验证阵营刷新，连续两次执行仍保持 `nocb`、`tp` 开启。
+- 独立档已观察到地图传送落点，并通过原生脚本核对领土修改、阵营改名和内战在重载后保留。定向投降的 Windows 界面已打开并回读和谈。实体 F6、19 条预设逐项的游戏效果、有战绩时的和谈点数比例及 AI 自行退盟仍待验收。
 
 程序面向本地非铁人单人游戏。它通过控制台改变当前游戏，之后保存游戏会保留已经发生的变更。原始游戏与 Workshop 模组文件通过只读路径访问。
 

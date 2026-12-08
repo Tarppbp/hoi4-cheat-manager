@@ -6,8 +6,26 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
+from cheat_manager.feedback import result_recovery, run_recovery
 from cheat_manager.model import (ADJUST, DEFAULT_PROFILE, FOCUS, ONCE, SWITCH, defaults, entry, execution_plan,
                                  filtered_entries, load_config, load_hotkeys, parse_hotkey, save_config)
+from cheat_manager.runner import CommandResult
+
+
+class FeedbackTest(unittest.TestCase):
+    def test_distinguishes_unsent_interruption_from_unverified_submission(self):
+        focus = "未发送：游戏窗口未能稳定回到前台。"
+        self.assertIn("切回游戏", result_recovery(CommandResult("pp 9999", "未执行", ""), focus))
+        submitted = CommandResult("pp 9999", "已发送待核验", "已尝试提交，回执中断。")
+        self.assertIn("先在游戏中核对", result_recovery(submitted, focus))
+        self.assertEqual(run_recovery("鼠标传送已开启，可在地图点目的地"), "")
+
+    def test_uses_the_specific_reason_for_skipped_commands(self):
+        no_leader = CommandResult("gain_xp 10000", "已跳过", "未验证到唯一有效的陆军将领，跳过。")
+        unknown_toggle = CommandResult("tp", "已跳过", "当前版本或权限无法读取开关状态，跳过。")
+        self.assertIn("选中一名陆军将领", result_recovery(no_leader, ""))
+        self.assertIn("读到状态", result_recovery(unknown_toggle, ""))
+        self.assertEqual(result_recovery(CommandResult("tp", "已确认", "已是开启状态。"), ""), "")
 
 
 class PresetTest(unittest.TestCase):
@@ -97,15 +115,13 @@ class FakeConsole:
         self.research = research
         self.sent = []
         self.switches = {}
+        self.submissions = 0
 
     def batch(self, items, log):
         self.sent.extend(items)
 
     def request(self, command, expect=None, timeout=0):
         self.sent.append(command)
-        if command in self.switches:
-            self.switches[command] = not self.switches[command]
-            return ["native toggle receipt"]
         if command == "list_leader_modifiers":
             return self.leader if expect(self.leader) else []
         if command in ("research all", "sp_research_all"):
@@ -119,6 +135,11 @@ class FakeConsole:
 
     def switch_state(self, name):
         return self.switches.get(name)
+
+    def request_switch(self, command, name, enabled, timeout=3.0):
+        self.sent.append(command)
+        self.switches[name] = not self.switches[name]
+        return self.switches[name] is enabled
 
 
 class ConsoleTest(unittest.TestCase):
@@ -241,6 +262,30 @@ class ConsoleTest(unittest.TestCase):
             self.assertEqual(console.request.call_count, expected)
             self.assertEqual(console.run_file.call_count, 2 if probe else 1)
 
+    def test_verified_input_skips_batch_probe_and_native_switch_needs_no_ocr(self):
+        from cheat_manager.console import Console
+        from cheat_manager.faction_session import FactionSession
+
+        console = Console.__new__(Console)
+        console.profile = Path("test-profile")
+        console.input = Mock()
+        console.input_receipt = Mock(return_value=True)
+        console.verify_input()
+        session = FactionSession(console, console.profile)
+        session.receive = Mock()
+        session.handshake()
+        self.assertEqual(session.transport, "relative")
+        session.receive.assert_not_called()
+        console.run_file = Mock(return_value=["lists leader and unit modifiers"])
+        console.batch(["pp 50"], lambda _: None)
+        self.assertEqual(console.run_file.call_args.args[0], ["pp 50", "help list_leader_modifiers"])
+        console.run_file.assert_called_once()
+        console.submit, console.read = Mock(), Mock()
+        for state, expected in ((True, True), (None, False)):
+            console.switch_state = Mock(return_value=state)
+            self.assertIs(console.request_switch("tp", "tp", True), expected)
+        console.read.assert_not_called()
+
     def test_stale_state_is_not_a_fresh_receipt(self):
         from cheat_manager.console import new_lines, confirmed_focus
         before = ["old version", "[ focus.autocomplete ] enabled", "other"]
@@ -254,39 +299,40 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(new_lines(before, ["unrelated screen"]), [])
 
     def test_version_ocr_and_game_mode_block(self):
-        from cheat_manager.console import latest_version, version_seen
+        from cheat_manager.console import version_seen
         self.assertTrue(version_seen(["operation postern vl .20.1 0"], "1.20.1.0"))
         self.assertTrue(version_seen(["current version is: operation postern vl .20.1 .o.ofd1"], "1.20.1.0"))
         self.assertTrue(version_seen(['current version is. operation postern v" .20.1 .o-ofd1 (37bc)'], "1.20.1.0"))
         self.assertFalse(version_seen(['current version is. operation postern v" .20.1 .o1-ofd1'], "1.20.1.0"))
         self.assertFalse(version_seen(["current version is: operation postern vl .20.2 .o.ofd1"], "1.20.1.0"))
-        repeated = ["unknown command", "• version", "current version is: operation postern vl .20.1 .o.ofd1",
-                    "build timestamp: nov 25 2026"]
-        self.assertTrue(latest_version(repeated, "1.20.1.0"))
-        self.assertFalse(latest_version(repeated + ["unknown command"], "1.20.1.0"))
-        self.assertFalse(latest_version(repeated + ["console not available in ironman mode"], "1.20.1.0"))
         self.assertFalse(version_seen(["operation postern v1.20.2.0"], "1.20.1.0"))
         self.assertFalse(version_seen(["console not available in multiplayer or ironman mode.", "v1.20.1.0"],
                                       "1.20.1.0"))
 
-    def test_console_prefers_unicode_and_requires_a_verified_physical_fallback(self):
+    def test_reopening_console_verifies_fresh_input_without_old_ocr_history(self):
         from cheat_manager.console import Console
-        for response, verified in [(["current version is: v1.20.1.0"], True), ([], False)]:
-            console = Console.__new__(Console)
-            console.input, console.key, console.version = Mock(), (0, 0xC0), "1.20.1.0"
-            console.frame = Mock(return_value=(None, None))
-            console.expect_frame = Mock()
-            console.read = Mock(return_value=[])
-            console.request = Mock(side_effect=[response, ["current version is: v1.20.1.0"]])
-            console.physical_input_verified = Mock(return_value=False)
-            if verified:
-                self.assertIs(console.__enter__(), console)
-                self.assertFalse(console.input.physical)
-                console.physical_input_verified.assert_not_called()
-            else:
-                with self.assertRaisesRegex(RuntimeError, "输入法"):
-                    console.__enter__()
-                console.physical_input_verified.assert_called_once()
+        console = Console.__new__(Console)
+        console.input, console.key, console.profile = Mock(), (0, 0xC0), Path("test-profile")
+        console.frame = Mock(return_value=(None, None))
+        console.expect_frame = Mock()
+        console.request = Mock()
+        modes = []
+
+        def receipt(batch):
+            modes.append((console.input.physical, batch))
+            return next(outcomes)
+
+        console.input_receipt = receipt
+        outcomes = iter((True, False, False, True, False, False, False, False))
+        with console:
+            self.assertFalse(console.input.physical)
+        with console:
+            self.assertTrue(console.input.physical)
+        with self.assertRaisesRegex(RuntimeError, "未返回输入校验回执"), console:
+            self.fail("Unverified input must not execute a command")
+        self.assertEqual(modes, [(False, True), (False, True), (False, False), (True, True),
+                                 (False, True), (False, False), (True, True), (True, False)])
+        console.request.assert_not_called()
 
     def test_global_shortcut_is_forwarded_outside_game(self):
         from cheat_manager.win32 import HotkeyListener, KeyEvent

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import cached_property, lru_cache
 from pathlib import Path
 import re
 import unicodedata
@@ -18,6 +19,11 @@ LOC = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*):\d*\s+"((?:[^"\\]|\\.)*)"', re.M
 CHINESE = re.compile(r"[\u3400-\u9fff]")
 
 
+@lru_cache(maxsize=1)
+def search_words(query):
+    return unicodedata.normalize("NFKC", query).casefold().split()
+
+
 @dataclass(frozen=True)
 class EquipmentModel:
     model: str
@@ -26,12 +32,14 @@ class EquipmentModel:
     year: int
     aliases: tuple[str, ...]
 
-    def matches(self, query):
-        search = unicodedata.normalize("NFKC", query).casefold().split()
-        fields = unicodedata.normalize("NFKC", " ".join(
+    @cached_property
+    def search_text(self):
+        return unicodedata.normalize("NFKC", " ".join(
             (self.label, self.family, self.model, str(self.year or ""), *self.aliases)
         )).casefold()
-        return all(word in fields for word in search)
+
+    def matches(self, query):
+        return all(word in self.search_text for word in search_words(query))
 
 
 def localized_equipment(env, ids, keys, language="simp_chinese"):

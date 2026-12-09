@@ -1,6 +1,6 @@
 """Chinese Tk desktop application for the World Builder cheat manager."""
 
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import replace
 from datetime import datetime
 import queue
@@ -10,6 +10,7 @@ import time
 import tkinter as tk
 from tkinter import font, messagebox, simpledialog, ttk
 
+from . import __version__
 from .audit import save_audit
 from .civil_war import CivilWar
 from .console import Console, OCR
@@ -73,7 +74,6 @@ class DisplayText(tk.StringVar):
 class App:
     def __init__(self, root, background=False):
         self.root = root
-        root.title("HOI4 Cheat Manager | 作弊管理器")
         root.geometry(f"{min(1360, root.winfo_screenwidth() - 48)}x{min(880, root.winfo_screenheight() - 100)}")
         root.minsize(min(960, root.winfo_screenwidth() - 40), min(660, root.winfo_screenheight() - 90))
         if not background:
@@ -93,7 +93,8 @@ class App:
         self.managed = set()
         self.session = None
         self.inventory = None
-        self.notes = []
+        self.notes = deque(maxlen=150)
+        self.log_redraw = None
         self.latest_results = {}
         self.results_outcome = ""
         self.results_title = ""
@@ -205,13 +206,15 @@ class App:
         for child in self.root.winfo_children():
             child.destroy()
         self.root.configure(bg=p["bg"])
-        self.root.title("HOI4 Cheat Manager" if self.config.language == "en" else "HOI4 Cheat Manager | 作弊管理器")
+        title = f"HOI4 Cheat Manager v{__version__}"
+        self.root.title(title if self.config.language == "en" else f"{title} | 作弊管理器")
         self.style_widgets(p)
         body = ttk.Frame(self.root, padding=(16, 10, 16, 10))
         body.pack(fill="both", expand=True)
         head = ttk.Frame(body)
         head.pack(fill="x")
-        ttk.Label(head, text=self.tr("HOI4 作弊管理器"), font=self.face(28, "bold")).pack(side="left")
+        heading = f"{self.tr('HOI4 作弊管理器')} v{__version__}"
+        ttk.Label(head, text=heading, font=self.face(28, "bold")).pack(side="left")
         self.language_control(head)
 
         controls = ttk.Frame(body)
@@ -239,6 +242,8 @@ class App:
             button = ttk.Button(actions, text=self.tr(title), command=lambda action=name: self.request_cheat(action), width=0,
                                 style="Action.Accent.TButton" if index == 0 else "Action.TButton")
             buttons.append(button)
+            if name == "all":
+                self.run_selected = button
         buttons.append(ttk.Button(actions, text=self.tr("阵营管理"), command=self.open_factions,
                                   width=0, style="Action.TButton"))
         compact = None
@@ -423,6 +428,7 @@ class App:
         columns = ("checked", "label", "command", "kind")
         self.tree = tree = ttk.Treeview(table, columns=columns, show="headings", selectmode="browse",
                                         height=8, style="Preset.Treeview")
+        self.displayed_rows = {}
         headers = ("勾选", "效果", "作弊码 / 参数", "类型")
         widths = (50, 208, 165, 101)
         minimums = (50, 140, 108, 87)
@@ -504,7 +510,6 @@ class App:
         scroll.pack(side="right", fill="y")
         self.log_box.pack(fill="x", expand=True)
         self.show_log()
-        self.draw_log()
 
     def refresh_result_card(self):
         if not self.latest_results:
@@ -641,6 +646,7 @@ class App:
         self.log_toggle.configure(text=self.tr("收起记录" if self.log_visible else "执行记录"))
         if self.log_visible:
             self.log_panel.pack(after=self.footer, side="bottom", fill="x", pady=(6, 0))
+            self.draw_log()
         else:
             self.log_panel.pack_forget()
 
@@ -768,16 +774,29 @@ class App:
 
     def refresh(self):
         prior = self.tree.yview()
-        self.tree.delete(*self.tree.get_children())
         visible = list(self.matches())
+        rows = {}
         for row, (index, item) in enumerate(visible):
             spec = SPECS.get(item.code)
-            self.tree.insert("", "end", iid=str(index),
-                             tags=("stripe",) if row % 2 else (),
-                             values=("☑" if item.checked else "☐", self.tr(spec.label if spec else "自定义"),
-                                     item.command, self.tr(item.kind)))
+            values = ("☑" if item.checked else "☐", self.tr(spec.label if spec else "自定义"),
+                      item.command, self.tr(item.kind))
+            tags = ("stripe",) if row % 2 else ()
+            rows[index] = values, tags
+            if index not in self.displayed_rows:
+                self.tree.insert("", "end", iid=str(index), values=values, tags=tags)
+            elif self.displayed_rows[index] != rows[index]:
+                self.tree.item(str(index), values=values, tags=tags)
+        removed = self.displayed_rows.keys() - rows.keys()
+        if removed:
+            self.tree.delete(*map(str, removed))
+        if rows.keys() != self.displayed_rows.keys():
+            self.tree.set_children("", *map(str, rows))
+        self.displayed_rows = rows
         total = len(self.config.entries)
         checked = sum(item.checked for item in self.config.entries)
+        count = len(execution_plan(self.config.entries, "all", set()))
+        self.run_selected.configure(text=self.tr("执行已选作弊 · {0}").format(count))
+        self.run_selected.state(["!disabled" if count else "disabled"])
         self.counter.configure(text=self.tr(f"{checked} / {total} 已勾选" + (f" · 显示 {len(visible)} 条" if len(visible) != total else "")))
         if visible:
             self.empty_table.place_forget()
@@ -789,8 +808,11 @@ class App:
         filtering = self.search.get() or self.kind_filter.get() != ALL_KINDS or self.checked_filter.get()
         self.reset_filter_button.state(["!disabled" if filtering else "disabled"])
         if self.selected is not None and self.tree.exists(str(self.selected)):
-            self.tree.selection_set(str(self.selected))
+            if self.index() != self.selected:
+                self.tree.selection_set(str(self.selected))
             self.tree.focus(str(self.selected))
+        elif self.tree.selection():
+            self.tree.selection_remove(*self.tree.selection())
         if prior:
             self.tree.yview_moveto(prior[0])
         self.select_row()
@@ -984,18 +1006,27 @@ class App:
         field.select_range(0, "end")
 
     def draw_log(self):
+        if self.log_redraw is not None:
+            self.root.after_cancel(self.log_redraw)
+            self.log_redraw = None
+        if not self.log_visible:
+            return
+        first, last = self.log_box.yview()
         self.log_box.configure(state="normal")
         self.log_box.delete("1.0", "end")
         self.log_box.insert("end", "\n".join(stamp + "  " + self.tr(message)
-                                              for stamp, _, message in (line.partition("  ") for line in self.notes[-150:])))
-        self.log_box.see("end")
+                                              for stamp, _, message in (line.partition("  ") for line in self.notes)))
+        if last >= 1 or first == last:
+            self.log_box.see("end")
+        else:
+            self.log_box.yview_moveto(first)
         self.log_box.configure(state="disabled")
 
     def record(self, message):
         item = f"{datetime.now():%H:%M:%S}  {message}"
         self.notes.append(item)
-        if hasattr(self, "log_box"):
-            self.draw_log()
+        if self.log_visible and self.log_redraw is None:
+            self.log_redraw = self.root.after_idle(self.draw_log)
         try:
             DATA.mkdir(parents=True, exist_ok=True)
             with (DATA / "activity.log").open("a", encoding="utf-8") as output:
@@ -1189,32 +1220,72 @@ class App:
             progress.configure(text=self.tr(error or "未读取到可选装备型号。"), wraplength=self.px(540))
             ttk.Button(form, text=self.tr("关闭"), command=window.destroy).grid(row=1, column=1, sticky="e", pady=(10, 0))
             return
-        progress.configure(text=self.tr("搜索中文名称或型号 ID，选中装备后填写补充数量。"))
+        window.resizable(True, True)
+        form.columnconfigure(0, weight=1)
+        form.rowconfigure(2, weight=1)
+        progress.configure(font=self.face(20, "bold"))
         search = tk.StringVar()
         amount = tk.StringVar(value="1000")
-        field = ttk.Entry(form, textvariable=search)
-        field.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 8))
-        table = ttk.Treeview(form, show="headings", columns=("name", "model", "year"), selectmode="browse", height=10)
+        search_bar = ttk.Frame(form)
+        search_bar.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(6, 8))
+        ttk.Label(search_bar, text=self.tr("名称或型号 ID")).pack(side="left", padx=(0, 8))
+        field = ttk.Entry(search_bar, textvariable=search, width=12)
+        field.pack(side="left", fill="x", expand=True)
+
+        def clear_search():
+            search.set("")
+            field.focus_set()
+
+        clear = ttk.Button(search_bar, text=self.tr("清除搜索"), command=clear_search, style="Toolbar.TButton")
+        clear.pack(side="right", padx=(8, 0))
+        rows = max(3, min(10, (window.winfo_screenheight() - self.px(290)) // self.px(37)))
+        table = ttk.Treeview(form, show="headings", columns=("name", "model", "year"), selectmode="browse", height=rows)
         for key, title, width in (("name", "中文型号", 205), ("model", "型号 ID", 245), ("year", "年代", 62)):
             table.heading(key, text=self.tr(title))
             table.column(key, width=self.px(width), anchor="center" if key == "year" else "w")
-        table.grid(row=2, column=0, columnspan=2, sticky="ew")
+        table.grid(row=2, column=0, columnspan=2, sticky="nsew")
         bar = ttk.Scrollbar(form, orient="vertical", command=table.yview)
         bar.grid(row=2, column=2, sticky="ns")
         table.configure(yscrollcommand=bar.set)
         ttk.Label(form, text=self.tr("补充数量")).grid(row=3, column=0, sticky="w", pady=(8, 0))
-        ttk.Entry(form, textvariable=amount).grid(row=3, column=1, sticky="ew", pady=(8, 0))
+        amount_field = ttk.Entry(form, textvariable=amount, width=12)
+        amount_field.grid(row=3, column=1, sticky="ew", pady=(8, 0))
         choices = {model.model: model for model in models}
+        for model in models:
+            table.insert("", "end", iid=model.model, values=(model.label, model.model, model.year or "—"))
+
+        empty = ttk.Label(table, text=self.tr("没有匹配的装备"), style="CardMuted.TLabel")
+        hint = ttk.Label(form, style="Muted.TLabel")
+        hint.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
+
+        def check_input(*_):
+            try:
+                supply_quantity(amount.get())
+            except ValueError:
+                message = self.tr("数量须为 1 到 999,999,999 的整数。")
+            else:
+                message = "" if table.selection() else self.tr("请先选中一种装备型号。")
+            hint.configure(text=message)
+            confirm.state(["disabled" if message else "!disabled"])
 
         def filter_models(*_):
-            old = table.selection()
-            table.delete(*table.get_children())
-            for model in models:
-                if model.matches(search.get()):
-                    table.insert("", "end", iid=model.model, values=(model.label, model.model, model.year or "—"))
-            if old and table.exists(old[0]):
-                table.selection_set(old[0])
-                table.see(old[0])
+            query = search.get()
+            visible = [key for key, model in choices.items() if model.matches(query)] if query.strip() else list(choices)
+            selected = table.selection()
+            if selected and selected[0] not in visible:
+                table.selection_remove(*selected)
+            table.set_children("", *visible)
+            if table.selection():
+                table.see(table.selection()[0])
+            else:
+                table.yview_moveto(0)
+            progress.configure(text=self.tr("匹配装备 · {0} / {1}").format(len(visible), len(choices)))
+            clear.state(["!disabled" if query else "disabled"])
+            if visible:
+                empty.place_forget()
+            else:
+                empty.place(relx=0.5, rely=0.5, anchor="center")
+            check_input()
 
         def submit():
             try:
@@ -1232,9 +1303,12 @@ class App:
             window.destroy()
             self.queue_supplies(game, command)
 
+        confirm = self.dialog_actions(window, form, 5, submit, label="补充所选装备", enter_anywhere=False)
+        table.bind("<<TreeviewSelect>>", check_input)
+        amount_field.bind("<Return>", lambda _: confirm.invoke())
+        amount.trace_add("write", check_input)
         search.trace_add("write", filter_models)
         filter_models()
-        self.dialog_actions(window, form, 4, submit, label="补充所选装备")
         field.focus_set()
 
     def request_force(self, service):

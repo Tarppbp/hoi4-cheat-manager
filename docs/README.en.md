@@ -1,8 +1,8 @@
 # HOI4 Cheat Manager · Quick start
 
-[Stable Windows x64 download](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [1.0 release candidate](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.0-rc.1) · [简体中文](../README.md)
+[Stable Windows x64 download](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [1.0 release candidate](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.0-rc.2) · [简体中文](../README.md)
 
-Microsoft Defender scanned the 1.0 RC Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.1/HOI4-Cheat-Manager-v1.0.0-rc.1-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.1/SHA256SUMS.txt)
+Microsoft Defender scanned the 1.0 RC Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.2/HOI4-Cheat-Manager-v1.0.0-rc.2-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.2/SHA256SUMS.txt)
 
 ![English desktop interface](main-window-en.png)
 

@@ -83,6 +83,11 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 请先进入本地单人非铁人局并暂停，然后从游戏打开管理器。	Pause a local non-Ironman single-player game and open the manager in-game.
 正在读取本局启用模组的装备和中文名称…	Reading equipment from the active mods…
 搜索中文名称或型号 ID，选中装备后填写补充数量。	Search by Chinese name or model ID. Select a model, then enter the amount.
+名称或型号 ID	Name or model ID
+清除搜索	Clear search
+没有匹配的装备	No matching equipment
+匹配装备 · {0} / {1}	Matching models · {0} / {1}
+数量须为 1 到 999,999,999 的整数。	Enter a whole number from 1 to 999,999,999.
 中文型号	In-game model
 型号 ID	Model ID
 年代	Year

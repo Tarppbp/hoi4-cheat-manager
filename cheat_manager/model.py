@@ -207,6 +207,9 @@ def filtered_entries(entries, query, kind=None, checked_only=False, language=DEF
     for index, item in enumerate(entries):
         if (kind and item.kind != kind) or (checked_only and not item.checked):
             continue
+        if not terms:
+            yield index, item
+            continue
         spec = SPECS.get(item.code)
         labels = (spec.label, *spec.aliases) if spec else ("自定义",)
         fields = (item.command, item.kind, *labels)

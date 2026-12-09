@@ -2,9 +2,9 @@
 
 面向 Windows 版《钢铁雄心 IV》的中文桌面工具。进入本地非铁人单人地图后按 **F6** 调出大字面板，点按钮执行预设作弊、补充燃油、按中文名补指定装备、管理阵营，或分别预览三军军备升级。程序通过原生游戏控制台执行操作，控制台图像由 Windows OCR 在本机处理。运行时无需 Codex、AI API 或另装 Python。
 
-[下载 Windows x64 稳定版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [下载 1.0 RC 候选版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.0-rc.1) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
+[下载 Windows x64 稳定版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [下载 1.0 RC 候选版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.0-rc.2) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
 
-Microsoft Defender 已扫描 1.0 RC 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.1/HOI4-Cheat-Manager-v1.0.0-rc.1-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.1/SHA256SUMS.txt)
+Microsoft Defender 已扫描 1.0 RC 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.2/HOI4-Cheat-Manager-v1.0.0-rc.2-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.2/SHA256SUMS.txt)
 
 [English guide](docs/README.en.md)
 

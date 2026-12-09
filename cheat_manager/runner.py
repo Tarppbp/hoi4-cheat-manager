@@ -43,8 +43,15 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
                 report(label or command, "已发送待核验", f"已尝试提交，回执中断。{error}")
             raise
 
-    def flush():
+    plan = execution_plan(entries, action, managed)
+
+    def announce(detail, processed):
+        if progress:
+            progress(detail, processed, len(plan))
+
+    def flush(processed):
         if pending:
+            announce(f"正在批量提交 {len(pending)} 条指令", processed - len(pending))
             try:
                 receipts = console.batch(pending, log) or [(command, "已发送（效果待游戏确认）") for command in pending]
             except BatchInterrupted as error:
@@ -55,10 +62,11 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
                 report(command, status_for(detail), detail)
             pending.clear()
 
-    plan = execution_plan(entries, action, managed)
+    def start_item(item, index):
+        flush(index)
+        announce(f"正在处理 {item.command}", index)
+
     for index, item in enumerate(plan):
-        if progress:
-            progress(f"正在处理 {item.command}", index - len(pending), len(plan))
         if item.code in DEDICATED_CODES:
             report(item.command, "已跳过", "请从专用界面填写目标并确认。")
             continue
@@ -79,7 +87,7 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
                 report(item.command, "已跳过", "推荐指令的参数格式无效。")
                 continue
             if research:
-                flush()
+                start_item(item, index)
                 confirm = lambda lines: research_receipt(item, lines)
                 reply = request(item.command, confirm, timeout=5)
                 verified = confirm(reply)
@@ -95,7 +103,7 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
                 report(item.command, "已跳过", "所选科技未确认完成，跳过装备补给。")
                 continue
             if item.canonical in {"fuel", "ae"}:
-                flush()
+                start_item(item, index)
                 if not console.profile:
                     report(item.command, "已跳过", "无法确认游戏用户目录。")
                     continue
@@ -108,7 +116,7 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
             pending.append(item.command)
         elif item.kind == SWITCH:
             if item.canonical in NATIVE_SWITCHES:
-                flush()
+                start_item(item, index)
                 confirmed = native_switch(console, item, action != "off", managed, report)
                 if item.canonical == "tp":
                     map_ready = confirmed and action != "off"
@@ -117,7 +125,7 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
             if not names:
                 report(item.command, "已跳过", "状态未知，跳过。")
                 continue
-            flush()
+            start_item(item, index)
             enabled = action != "off"
             for name in names:
                 if name in seen_focus:
@@ -140,11 +148,10 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
                 else:
                     report(name, "已发送待核验", "未读到设置回执，状态未知。")
         elif item.kind == TARGET:
-            flush()
+            start_item(item, index)
             targeted(console, item, report, request)
-    flush()
-    if progress:
-        progress("正在关闭控制台并整理结果…", len(plan), len(plan))
+    flush(len(plan))
+    announce("正在关闭控制台并整理结果…", len(plan))
     summary = " · ".join(f"{status} {count}" for status, count in results.items() if count)
     if map_ready:
         return "鼠标传送已开启，可在地图点目的地" + (f" · {summary}" if summary else "")

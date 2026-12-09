@@ -2,9 +2,9 @@
 
 面向 Windows 版《钢铁雄心 IV》的中文桌面工具。进入本地非铁人单人地图后按 **F6** 调出大字面板，点按钮执行预设作弊、补充燃油、按中文名补指定装备、管理阵营，或分别预览三军军备升级。程序通过原生游戏控制台执行操作，控制台图像由 Windows OCR 在本机处理。运行时无需 Codex、AI API 或另装 Python。
 
-[下载 Windows x64 稳定版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [下载 1.0 RC 候选版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.0-rc.2) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
+[下载 Windows x64 稳定版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
 
-Microsoft Defender 已扫描 1.0 RC 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.2/HOI4-Cheat-Manager-v1.0.0-rc.2-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0-rc.2/SHA256SUMS.txt)
+Microsoft Defender 已扫描 v1.0.0 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0/HOI4-Cheat-Manager-v1.0.0-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0/SHA256SUMS.txt)
 
 [English guide](docs/README.en.md)
 
@@ -25,7 +25,7 @@ Microsoft Defender 已扫描 1.0 RC 的 Windows x64 ZIP 及完整解压目录，
 
 ## 一键作弊和自定义方案
 
-在窗口或无边框模式下，右下角浮窗会显示连接阶段、正在处理的指令和处理进度。结果显示约 8 秒。浮窗可穿透鼠标，执行期间按 **F6** 不会重新打开主面板。[查看进度示例](docs/execution-progress.png)
+在窗口或无边框模式下，右下角浮窗会显示连接阶段、正在处理的指令和处理进度。普通结果在游戏前台显示 8 秒，需查看的结果显示 15 秒。切到其他窗口会暂停计时，结果最多保留 60 秒。浮窗可穿透鼠标，执行期间按 **F6** 不会重新打开主面板。[查看进度示例](docs/execution-progress.png)
 
 每条命令可单独勾选、搜索、编辑参数、添加或删除。点击「另存为…」可复制一套方案，分别保存各套命令和勾选状态。配置会写入 `%LOCALAPPDATA%\HOI4CheatManager`，重启后恢复。
 
@@ -128,6 +128,7 @@ F6 是唯一的管理器快捷键，可在「快捷键设置」中更改，仅�
 - v0.1.4 的发布源码通过 **60 项单元测试**。中英文、深浅色和 150% 字号下已进行桌面验收。
 - v0.1.5 在 960 × 660、150% 字号下验证了五个主操作、指令列表、离线预览和结果查看。发布源码通过 **60 项单元测试**，Windows x64 便携包已验证启动。
 - 1.0 RC 的公开源码通过 **65 项单元测试**，便携包解压后通过中英文启动核对，保留 19 条默认预设。独立《56 之路》档验证阵营刷新，连续两次执行仍保持 `nocb`、`tp` 开启。
+- v1.0.0 的公开源码通过 **66 项单元测试**。执行浮窗区分批量提交和单条指令，运行时高度固定。界面在中英文、深浅主题及三档字号下通过布局验收。
 - 独立档已观察到地图传送落点，并通过原生脚本核对领土修改、阵营改名和内战在重载后保留。定向投降的 Windows 界面已打开并回读和谈。实体 F6、19 条预设逐项的游戏效果、有战绩时的和谈点数比例及 AI 自行退盟仍待验收。
 
 程序面向本地非铁人单人游戏。它通过控制台改变当前游戏，之后保存游戏会保留已经发生的变更。原始游戏与 Workshop 模组文件通过只读路径访问。

@@ -173,6 +173,22 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(console.sent, [])
         self.assertEqual([(row.command, row.status) for row in rows], [(name, "已跳过") for name in FOCUS])
 
+    def test_progress_reports_pending_batch_before_the_next_command(self):
+        from cheat_manager.runner import run
+        entries = [entry("manpower", ADJUST), entry("pp 12", ADJUST), entry("nocb", SWITCH)]
+        console = FakeConsole()
+        stages = []
+
+        def progress(detail, done, total):
+            stages.append((detail, done, total, list(console.sent)))
+
+        run(console, entries, "all", set(), {"manpower": {}, "pp": {}}, lambda _: None, progress=progress)
+        self.assertEqual(stages, [
+            ("正在批量提交 2 条指令", 0, 3, []),
+            ("正在处理 nocb", 2, 3, ["manpower", "pp 12"]),
+            ("正在关闭控制台并整理结果…", 3, 3, ["manpower", "pp 12"]),
+        ])
+
     def test_target_needs_one_verified_leader(self):
         from cheat_manager.runner import run
         for proof, valid in [

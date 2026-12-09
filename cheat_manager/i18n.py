@@ -281,12 +281,16 @@ AI 退出限制设置无效。	Invalid AI exit restriction.
 正在等待游戏回到前台…	Waiting for the game window…
 执行结果 · 请查看	Check execution results
 执行完成	Execution complete
+执行中断	Execution interrupted
+按 {0} 打开主界面，点「查看结果」	Press {0}, then choose View results
+已处理 {0}/{1}	Processed {0}/{1}
 已确认	Confirmed
 已跳过	Skipped
 已发送待核验	Sent, unverified
 游戏报错	Game error
 本次没有符合条件的指令。	No commands matched this action.
 正在关闭控制台并整理结果…	Closing the console and collecting results…
+正在批量提交 {0} 条指令	Submitting a batch of {0} commands
 鼠标传送已开启，可在地图点目的地	Mouse teleport is on. Choose a destination on the map.
 状态未知，跳过。	Unknown state. Skipped.
 安装文档未登记，跳过。	Not documented by this installation. Skipped.

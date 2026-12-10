@@ -40,7 +40,8 @@ COLORS = {
 }
 FONT = "Microsoft YaHei UI"
 CHEAT_BUTTONS = {"all": "执行已选作弊", "off": "关闭持续作弊", "refill": "补充资源与装备", "leader": "增加将领经验"}
-RESULT_ORDER = ("已确认", "已发送待核验", "游戏报错", "已跳过", "未执行")
+RESULT_ORDER = ("游戏报错", "未执行", "已发送待核验", "已回读无变化", "已跳过", "已确认")
+RESULT_SHORT = ("报错", "未执行", "待核验", "无变化", "跳过", "确认")
 ALL_KINDS = "所有类型"
 PARAMETERS = {
     "research": "槽位或 all",
@@ -538,7 +539,8 @@ class App:
             return
         window, form = self.dialog("本次执行结果")
         window.resizable(True, True)
-        rows = tuple(self.latest_results.values())
+        order = {status: index for index, status in enumerate(RESULT_ORDER)}
+        rows = sorted(self.latest_results.values(), key=lambda item: order.get(item.status, len(order)))
         counts = Counter(item.status for item in rows)
         attention = any(item.status != "已确认" for item in rows)
         only_attention = tk.BooleanVar(master=window, value=attention)
@@ -566,7 +568,7 @@ class App:
         scroll.grid(row=3, column=1, sticky="ns")
         table.configure(yscrollcommand=scroll.set)
         palette = COLORS[self.config.dark]
-        for status in ("已发送待核验", "游戏报错", "未执行"):
+        for status in RESULT_ORDER[:-1]:
             table.tag_configure(status, foreground=palette["warning"])
         report_area = ttk.Frame(form)
         report_area.grid(row=5, columnspan=2, sticky="ew", pady=(4, 0))
@@ -1596,7 +1598,7 @@ class App:
                     self.results_outcome = outcome
                     self.refresh_result_card()
                     self.status.set(outcome)
-                    self.overlay.finish(outcome, failed)
+                    self.finish_overlay(outcome, failed)
                 elif kind == "equipment_catalog":
                     self.show_equipment(*data)
                 elif kind == "territory_catalog":
@@ -1662,7 +1664,7 @@ class App:
                     self.results_outcome = note
                     self.refresh_result_card()
                     self.record(note)
-                    self.overlay.finish(note, failed=True)
+                    self.finish_overlay(note, failed=True)
                     if self.root.state() == "iconic":
                         self.show_main()
             elif not self.busy and handoff.observe(now, game.active(), controls_released(), self.listener.interrupt):
@@ -1696,6 +1698,12 @@ class App:
             self.game_for_ui()
         self.overlay.tick(COLORS[self.config.dark])
         self.root.after(45, self.poll)
+
+    def finish_overlay(self, outcome, failed):
+        counts = Counter(item.status for item in self.latest_results.values())
+        summary = " · ".join(f"{self.tr(label)} {counts[status]}"
+                             for status, label in zip(RESULT_ORDER, RESULT_SHORT) if counts[status])
+        self.overlay.finish(outcome, failed, summary, any(status != "已确认" for status in counts))
 
     def close(self):
         self.listener.close()

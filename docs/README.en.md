@@ -2,7 +2,7 @@
 
 [Stable Windows x64 download](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [简体中文](../README.md)
 
-Microsoft Defender scanned the v1.0.0 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0/HOI4-Cheat-Manager-v1.0.0-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0/SHA256SUMS.txt)
+Microsoft Defender scanned the v1.0.1 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.1/HOI4-Cheat-Manager-v1.0.1-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.1/SHA256SUMS.txt)
 
 ![English desktop interface](main-window-en.png)
 
@@ -10,6 +10,7 @@ Microsoft Defender scanned the v1.0.0 Windows x64 ZIP and its extracted contents
 2. Open and pause a local, single-player non-Ironman game. Press **F6** in-game to open the manager. Use **Language** at the top right to switch between English and 简体中文. The choice is saved. Game and mod names keep the language supplied by the game.
 3. Select the cheats you want and press **Run selected**. Review the commands and their parameters, then choose **Run and return to game**. Progress appears at the bottom right of the game in windowed or borderless mode. The overlay distinguishes batch submission from individual commands. Results are visible for 8 seconds while the game is in the foreground, or 15 seconds if they need review. Results remain available in the overlay for at most 60 seconds.
 4. Press **F6** again when the run finishes. The main panel summarizes confirmed results and items to review. Open **View results** for individual errors, skips, unverified results or commands that were not sent. Clear **Only items to review** to see every command.
+   The results list puts items that need review first. Command power and political power show before and after values when the game returns both readings.
 5. **F6** is the only manager shortcut and can be customized in **Shortcut settings**. Use the main panel's buttons to run selections, turn off confirmed toggles, refill supplies, give leader XP or open **Factions**.
 
 You can open a read-only plan from **Run selected** before launching the game. Connect to a local non-Ironman game to enable execution. On a narrow window, select a command and choose **Details** to see its parameters and effect.

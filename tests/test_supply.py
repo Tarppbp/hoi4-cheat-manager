@@ -1,14 +1,24 @@
 from pathlib import Path
+from decimal import Decimal
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
 from cheat_manager.factions import decode_record
 from cheat_manager.model import ADJUST, DEFAULT_FUEL, defaults, entry, execution_plan, load_config, save_config
-from cheat_manager.supply import SupplySession, equipment_command, supply_catalog
+from cheat_manager.supply import PointSession, SupplySession, equipment_command, supply_catalog
 
 
 class SupplyTests(unittest.TestCase):
+    def test_point_readback_requires_one_player_and_parses_numeric_value(self):
+        session = PointSession.__new__(PointSession)
+        session.call = Mock(return_value=[decode_record("POINTS_SWI_1,050.125")])
+        self.assertEqual(session.points("pp"), ("SWI", Decimal("1050.125")))
+        for records in ([], ["POINTS SWI_80", "POINTS FRA_55"], ["POINTS SWI_?"]):
+            session.call.return_value = records
+            with self.assertRaises(ValueError):
+                session.points("cp")
+
     def test_catalog_uses_enabled_mod_and_searches_generic_and_country_names(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

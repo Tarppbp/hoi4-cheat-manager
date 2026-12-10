@@ -189,6 +189,19 @@ class ConsoleTest(unittest.TestCase):
             ("正在关闭控制台并整理结果…", 3, 3, ["manpower", "pp 12"]),
         ])
 
+    def test_point_results_distinguish_change_and_no_change(self):
+        from cheat_manager.runner import verify_point_change
+        item = entry("cp 10", ADJUST)
+        for after, status in [(63, "已确认"), (53, "已回读无变化")]:
+            console = Mock(submissions=0)
+            points = Mock()
+            points.points.return_value = ("SWI", after)
+            report = Mock()
+            verify_point_change(console, points, item, ("SWI", 53), report)
+            console.submit.assert_called_once_with("cp 10")
+            self.assertEqual(report.call_args.args[:2], ("cp 10", status))
+            self.assertIn(f"53 → {after}", report.call_args.args[2])
+
     def test_target_needs_one_verified_leader(self):
         from cheat_manager.runner import run
         for proof, valid in [

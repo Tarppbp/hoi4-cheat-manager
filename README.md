@@ -4,7 +4,7 @@
 
 [下载 Windows x64 稳定版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
 
-Microsoft Defender 已扫描 v1.0.0 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0/HOI4-Cheat-Manager-v1.0.0-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.0/SHA256SUMS.txt)
+Microsoft Defender 已扫描 v1.0.1 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.1/HOI4-Cheat-Manager-v1.0.1-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.1/SHA256SUMS.txt)
 
 [English guide](docs/README.en.md)
 
@@ -18,6 +18,7 @@ Microsoft Defender 已扫描 v1.0.0 的 Windows x64 ZIP 及完整解压目录，
 2. 通过 Steam 启动游戏，进入本地非铁人单人地图，暂停并关闭游戏控制台。窗口或无边框模式更便于调出桌面面板。
 3. 回到游戏，按 **F6** 打开管理器。勾选想执行的项目，点 **执行已选作弊**，核对指令、参数和顺序，再点「执行并返回游戏」。面板会自动收起，等游戏稳定回到前台后才提交。游戏右下角会显示进度。
 4. 执行后按 F6，主界面底部显示确认项和需查看的项目数。点「查看结果」查看报错、跳过、待核验和未执行的具体原因。取消勾选「仅显示需查看」可查看全部指令。
+   结果列表优先显示报错、未执行、待核验、无变化和跳过的条目。指挥点数、政治点数会在可读取时显示执行前后数值。
 5. 在主界面或阵营界面右上角的「语言」选择「简体中文」或「English」。选择会自动保存。游戏返回的国家及装备名称沿用游戏和模组本身的语言。
 6. 右上角可以调整 **100% / 125% / 150%** 字号，切换深色或浅色主题。若控制台无法打开，检查「快捷键设置」里的控制台按键是否与键盘布局匹配。
 

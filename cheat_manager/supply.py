@@ -96,6 +96,23 @@ def equipment_command(item, value):
     return f"ae {supply_quantity(value)} {item.model}"
 
 
+class PointSession(ForceSession):
+    variables = {"cp": "command_power", "pp": "political_power"}
+
+    def points(self, code):
+        field = self.variables[code]
+        replies = self.call(lambda emit: [
+            "every_country = { limit = { exists = yes is_ai = no is_ironman = no } "
+            + emit("POINTS_[This.GetTag]_[?" + field + "|3]") + " }"
+        ])
+        values = [re.fullmatch(r"POINTS ([A-Z][A-Z0-9]{2})_(-?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]{1,3})?)", row)
+                  for row in replies if row.startswith("POINTS")]
+        if len(values) != 1 or values[0] is None:
+            raise ValueError("无法回读唯一玩家国的点数。")
+        country, amount = values[0].groups()
+        return country, Decimal(amount.replace(",", ""))
+
+
 class SupplySession(ForceSession):
     def stock(self, country, model=""):
         def statements(emit):

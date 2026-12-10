@@ -6,7 +6,8 @@ from dataclasses import dataclass
 
 from .console import BatchInterrupted, command_error, confirmed_focus, leader_selected, result_label
 from .model import ONCE, ADJUST, SWITCH, TARGET, DEDICATED_CODES, NATIVE_SWITCHES, SPECS, execution_plan, focus_keys
-from .supply import SupplySession
+from .supply import PointSession, SupplySession
+from .win32 import Interrupted
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
     research_verified = True
     results = Counter()
     map_ready = False
+    points = None
 
     def report(command, status, detail):
         results[status] += 1
@@ -102,6 +104,19 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
             if item.canonical == "ale" and not research_verified:
                 report(item.command, "已跳过", "所选科技未确认完成，跳过装备补给。")
                 continue
+            if item.canonical in PointSession.variables and getattr(console, "profile", None):
+                start_item(item, index)
+                if points is None:
+                    points = PointSession(console, console.profile)
+                try:
+                    before = points.points(item.canonical)
+                except Interrupted:
+                    raise
+                except (OSError, RuntimeError, ValueError) as error:
+                    log(f"{item.command} · 执行前回读失败，将使用普通回执。{error}")
+                else:
+                    verify_point_change(console, points, item, before, report)
+                    continue
             if item.canonical in {"fuel", "ae"}:
                 start_item(item, index)
                 if not console.profile:
@@ -160,6 +175,26 @@ def run(console, entries, action, managed, commands, log, progress=None, on_resu
 
 def status_for(detail):
     return "游戏报错" if detail.startswith("游戏报错") else "已发送待核验"
+
+
+def verify_point_change(console, points, item, before, report):
+    submissions = console.submissions
+    try:
+        console.submit(item.command)
+        after = points.points(item.canonical)
+    except (OSError, RuntimeError, ValueError) as error:
+        if console.submissions != submissions:
+            report(item.command, "已发送待核验", f"点数回读未完成。{error}")
+        raise
+    if before[0] != after[0]:
+        report(item.command, "已发送待核验", "前后回执的玩家国不同。")
+        return
+    before_text, after_text = (f"{value:,.3f}".rstrip("0").rstrip(".") for _, value in (before, after))
+    detail = f"{before[0]} · {before_text} → {after_text}"
+    if before[1] == after[1]:
+        report(item.command, "已回读无变化", f"{detail}。点数未变，可能已到上限。")
+    else:
+        report(item.command, "已确认", detail)
 
 
 def research_receipt(item, lines):

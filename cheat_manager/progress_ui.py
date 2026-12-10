@@ -28,15 +28,17 @@ class ExecutionOverlay:
         self.shown_at = None
         self.waiting = True
         self.warning = False
+        self.summary = ""
         self.update("正在等待游戏回到前台…")
 
     def update(self, detail, done=0, total=0):
         self.detail, self.done, self.total = detail, done, total
         self.dirty = True
 
-    def finish(self, detail, failed=False):
+    def finish(self, detail, failed=False, summary="", needs_review=False):
         self.waiting = False
-        attention = failed or any(word in detail for word in ("待核验", "已跳过", "游戏报错"))
+        attention = failed or needs_review or any(word in detail for word in ("待核验", "已跳过", "游戏报错"))
+        self.summary = summary
         self.deadline = time.monotonic() + MAX_RESULT_AGE
         self.shown_at = None
         self.remaining = ATTENTION_SECONDS if attention else RESULT_SECONDS
@@ -88,20 +90,29 @@ class ExecutionOverlay:
         top = canvas.bbox(heading)[3] + px(6)
         body = tr(self.detail)
         caption = ""
+        message = ""
         if self.waiting and self.detail.startswith("正在处理 "):
             command = self.detail.removeprefix("正在处理 ")
             spec = SPECS.get(command.partition(" ")[0].casefold())
             if spec:
                 body, caption = tr(spec.label), command
         if self.warning:
-            caption = tr("按 {0} 打开主界面，点「查看结果」").format(self.app.config.hotkeys["show"])
+            hint = "按 {0} 查看详情" if width < px(330) else "按 {0} 打开主界面，点「查看结果」"
+            caption = tr(hint).format(self.app.config.hotkeys["show"])
+        if self.summary:
+            if self.title == "执行中断":
+                message = body
+            elif self.detail.startswith("鼠标传送已开启"):
+                message = tr(self.detail.partition(" · ")[0])
+            body = self.summary
+            caption = "\n".join(filter(None, (caption, message)))
         meter = self.waiting and self.total > 0
         if self.waiting:
             max_height = min(max_height, px(188))
         # Reserve space for the raw command or shortcut and the progress rail.
-        footer = (px(32) if caption else 0) + (px(33) if meter else 0) + px(15)
+        footer = (px(65) if message else px(32) if caption else 0) + (px(33) if meter else 0) + px(15)
         part = canvas.create_text(left, top, width=right-left, anchor="nw", text=body,
-                                  font=self.app.face(22, "bold"), fill=palette["ink"])
+                                  font=self.app.face(18 if self.summary else 22, "bold"), fill=palette["ink"])
         def fit(item, text, bottom):
             if canvas.bbox(item)[3] > bottom:
                 lo, hi = 0, len(text)

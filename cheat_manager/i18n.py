@@ -285,6 +285,16 @@ AI 退出限制设置无效。	Invalid AI exit restriction.
 按 {0} 打开主界面，点「查看结果」	Press {0}, then choose View results
 已处理 {0}/{1}	Processed {0}/{1}
 已确认	Confirmed
+已回读无变化	Verified unchanged
+报错	Errors
+无变化	No change
+跳过	Skipped
+确认	Confirmed
+按 {0} 查看详情	Press {0} for details
+{0}。点数未变，可能已到上限。	{0}. The readback was unchanged. The points may be capped.
+无法回读唯一玩家国的点数。	Could not read points for the single player country.
+前后回执的玩家国不同。	The player country changed between readings.
+点数回读未完成。{0}	Point readback did not finish. {0}
 已跳过	Skipped
 已发送待核验	Sent, unverified
 游戏报错	Game error
@@ -695,7 +705,7 @@ def translate(message, language):
     for delimiter in ("\n", "  ·  ", " · "):
         if delimiter in message:
             return delimiter.join(translate(part, language) for part in message.split(delimiter))
-    for label in ("已确认", "已发送待核验", "已跳过", "游戏报错"):
+    for label in ("已确认", "已发送待核验", "已跳过", "游戏报错", "未执行", "已回读无变化"):
         if message.startswith(label + " ") and message[len(label) + 1:].isdigit():
             return ENGLISH[label] + " " + message[len(label) + 1:]
     return message

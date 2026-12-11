@@ -4,7 +4,7 @@
 
 [下载 Windows x64 稳定版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
 
-Microsoft Defender 已扫描 v1.0.1 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.1/HOI4-Cheat-Manager-v1.0.1-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.1/SHA256SUMS.txt)
+Microsoft Defender 已扫描 v1.0.2 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.2/HOI4-Cheat-Manager-v1.0.2-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.2/SHA256SUMS.txt)
 
 [English guide](docs/README.en.md)
 
@@ -121,7 +121,9 @@ F6 是唯一的管理器快捷键，可在「快捷键设置」中更改，仅�
 
 ## 已验证范围
 
-- Windows 11、Steam 游戏 **1.20.1.0 / Build 26921304**。实机使用《56 之路》中文版及汉化补全，持续性开关成功读回开、关状态。其他游戏构建需要重新验证，未识别的开关会跳过。
+- Windows 游戏 **1.20.2.0 / Steam 构建 27269202** 已实测 `yesman`、`nocb`、`tp`、`ic`、`it`。在暂停的《56 之路》中文版地图连续点击两次「执行已选作弊」，五项初始均关闭。第一轮逐项开启，每条仅发送一次。第二轮五项均回读为开启，重复发送次数为零。
+- 这版为上述五项适配了开关回读。识别不到游戏构建、该指令尚未适配、或 Windows 无法读取状态时，结果详情会显示游戏版本、具体原因及「本次未发送指令」。
+- 历史验证：Windows 11、Steam 游戏 **1.20.1.0 / Build 26921304**。实机使用《56 之路》中文版及汉化补全，持续性开关成功读回开、关状态。
 - 引擎实测通过创建、更名、管理成员、移交领导、转移、解散、预设和战时退出，并核对存档重载与继续推进后的阵营及战争状态。
 - 引擎回读验证了陆军和空军装备入库、海军生产线写入和重复提交拦截。逐师、逐联队最终领用仍待验证。
 - v0.1.1 在独立《56 之路》中文版存档中核对了燃油 **0 → 25,000**、指定摩托化装备 **3,074 → 3,211**，对照的支援装备保持 **1,270**。桌面界面验证了中文筛选、选型和数量输入，库存结果由独立引擎回读。

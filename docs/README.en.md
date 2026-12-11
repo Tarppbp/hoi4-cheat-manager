@@ -2,7 +2,7 @@
 
 [Stable Windows x64 download](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [简体中文](../README.md)
 
-Microsoft Defender scanned the v1.0.1 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.1/HOI4-Cheat-Manager-v1.0.1-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.1/SHA256SUMS.txt)
+Microsoft Defender scanned the v1.0.2 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.2/HOI4-Cheat-Manager-v1.0.2-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.2/SHA256SUMS.txt)
 
 ![English desktop interface](main-window-en.png)
 
@@ -26,5 +26,7 @@ Open **Factions** from the main panel, then click **Refresh**. Click a column he
 Select a country and open **Edit country** to change its current ruling ideology or adjust a subject's autonomy points. To apply a custom name, enable **HOI4 Cheat Manager Country Names** if prompted, restart the game, reload the same save and apply the same name again. A separate Road to 56 save retained the custom name, ideology and autonomy after reload. Immediate name refresh requires a game readback.
 
 Use **Territory** to search for a state or land province by place name or ID, check the current owner or controller, and preview the recipient. The result shows what the game reported after the attempt. The country tools also provide civil-war and directed-surrender forms. Review the recipient and score share before submitting a surrender.
+
+On HOI4 **1.20.2.0 (Steam build 27269202)**, the manager reads the current state of `yesman`, `nocb`, `tp`, `ic` and `it`. In a paused Road to 56 session, all five started off. Two consecutive clicks on **Run selected cheats** enabled each toggle once on the first run and sent zero toggle commands on the second. Unrecognized builds, unsupported individual switches and read failures have separate result details.
 
 The v1.0.0 public source passed 66 unit tests. Overlay layout checks covered both languages, both themes, and all three text sizes. The 1.0 RC public source passed 65 unit tests. The extracted Windows package started with Chinese and English profiles and retained all 19 defaults. In a separate Road to 56 save, faction refresh worked and `nocb` and `tp` stayed enabled across two runs. Earlier game tests checked territory, faction names and civil war after reloading, and opened a peace conference from the Windows form. Physical F6 input, each default's in-game effect, score shares from a war with earned points, and AI-initiated faction departures still await release testing.

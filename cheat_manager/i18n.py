@@ -307,6 +307,19 @@ AI 退出限制设置无效。	Invalid AI exit restriction.
 未读到完成回执。	No completion response was read.
 游戏确认已完成。	Game confirmed completion.
 当前版本或权限无法读取开关状态，跳过。	The switch state could not be read. Skipped.
+游戏版本 {0} · {1} · 状态未知，本次未发送指令。	Game version {0} · {1} · State unknown. No command was sent.
+游戏窗口已更换或关闭。	The game window changed or closed.
+无法核对游戏程序的文件指纹。	Could not verify the game executable fingerprint.
+此游戏构建尚未适配开关识别。	Switch detection is unavailable for this game build.
+此游戏构建尚未适配这条指令的开关识别。	This switch is not supported on this game build.
+Windows 拒绝读取游戏进程。请检查游戏与管理器是否以相同权限运行。	Windows denied read access. Check that the game and manager run at the same privilege level.
+无法打开游戏进程读取状态。	Could not open the game process to read its state.
+无法定位当前游戏进程的主模块。	Could not locate the main game module.
+未读到有效的游戏提示状态。	Could not read a valid tooltip state.
+未能完整读取游戏开关值。	Could not read the complete switch value.
+游戏返回的开关值无效或不一致。	The switch values returned by the game are invalid or inconsistent.
+开关状态读取器未连接。	The switch reader is unavailable.
+状态未知，本次未发送指令。	State unknown. No command was sent.
 持续开关使用原生无参数指令，跳过。	A toggle takes no arguments. Skipped.
 无法确认游戏用户目录。	Could not confirm the game profile directory.
 未读到设置回执，状态未知。	No confirmation. State unknown.

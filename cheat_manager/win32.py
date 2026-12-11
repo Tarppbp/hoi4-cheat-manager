@@ -93,7 +93,12 @@ CONSOLE_SCAN_CODES = {0xC0: 0x29, 0x0D: 0x1C, 0x32: 0x03, 0x33: 0x04}
 # native console handlers. A different executable gets no native-state
 # access. Console commands remain the only way this tool changes game state.
 STEAM_26921304 = "b6eac19f0ebf966a2bf2025c0fd1baa187468e4078ad15bcfbb712a26f65e432"
+STEAM_27269202 = "7c0be4eabf7dff4b9f0196850587325668f383180ae27a6d50623ce307683ecf"
 SWITCH_LAYOUTS = {
+    STEAM_27269202: {
+        "nocb": 0x33EE407, "yesman": 0x33EE409, "tp": 0x33EE40B,
+        "ic": 0x33EE418, "it": 0x33EE41B,
+    },
     STEAM_26921304: {
         "roic": 0x33E3F06, "nocb": 0x33E3F07, "allowtraits": 0x33E3F08,
         "yesman": 0x33E3F09, "tp": 0x33E3F0B, "ic": 0x33E3F18, "it": 0x33E3F1B,
@@ -110,10 +115,13 @@ class NativeSwitches:
         self.game = game
         self.layout = {}
         self.tooltip = None
+        self.digest = None
+        self.reason = ""
         if game.exe.name.casefold() == "hoi4.exe" and game.valid():
             try:
                 with game.exe.open("rb") as executable:
                     digest = file_digest(executable, "sha256").hexdigest()
+                self.digest = digest
                 self.layout = SWITCH_LAYOUTS.get(digest, {})
                 self.tooltip = TOOLTIP_LAYOUTS.get(digest)
             except OSError:
@@ -122,15 +130,29 @@ class NativeSwitches:
     def read(self, name):
         offset = self.layout.get(name)
         tooltip = self.tooltip if name == "tdebug" else None
-        if (offset is None and not tooltip) or not self.game.valid():
+        self.reason = ""
+        if not self.game.valid():
+            self.reason = "游戏窗口已更换或关闭。"
+            return None
+        if self.digest is None:
+            self.reason = "无法核对游戏程序的文件指纹。"
+            return None
+        if self.digest not in SWITCH_LAYOUTS:
+            self.reason = "此游戏构建尚未适配开关识别。"
+            return None
+        if offset is None and not tooltip:
+            self.reason = "此游戏构建尚未适配这条指令的开关识别。"
             return None
         handle = open_process(0x0410, False, self.game.pid)  # PROCESS_QUERY_INFORMATION | PROCESS_VM_READ
         if not handle:
+            self.reason = ("Windows 拒绝读取游戏进程。请检查游戏与管理器是否以相同权限运行。"
+                           if c.get_last_error() == 5 else "无法打开游戏进程读取状态。")
             return None
         try:
             main = w.HMODULE()
             needed = w.DWORD()
             if not enum_modules(handle, c.byref(main), c.sizeof(main), c.byref(needed)) or not main.value:
+                self.reason = "无法定位当前游戏进程的主模块。"
                 return None
 
             def sample(address, value):
@@ -142,6 +164,7 @@ class NativeSwitches:
             if tooltip:
                 pointer = sample(main.value + tooltip[0], c.c_size_t())
                 if not pointer:
+                    self.reason = "未读到有效的游戏提示状态。"
                     return None
                 values = {sample(pointer + tooltip[1], c.c_ubyte())}
             else:
@@ -149,6 +172,8 @@ class NativeSwitches:
                 values = {sample(main.value + address, c.c_ubyte()) for address in offsets}
             if values in ({0}, {1}):
                 return values == {1}
+            self.reason = ("未能完整读取游戏开关值。" if None in values
+                           else "游戏返回的开关值无效或不一致。")
             return None
         finally:
             close_handle(handle)

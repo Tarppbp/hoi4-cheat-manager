@@ -216,7 +216,7 @@ def native_switch(console, item, enabled, managed, report):
         return False
     before = console.switch_state(name)
     if before is None:
-        report(item.command, "已跳过", "当前版本或权限无法读取开关状态，跳过。")
+        report(item.command, "已跳过", console.switch_skip_reason())
         return False
     if before != enabled:
         if enabled:

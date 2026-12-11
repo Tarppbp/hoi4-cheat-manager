@@ -177,6 +177,10 @@ class Console:
         self.input.guard()
         return self.switches.read(name) if self.switches else None
 
+    def switch_skip_reason(self):
+        reason = self.switches.reason if self.switches else "开关状态读取器未连接。"
+        return f"游戏版本 {self.version} · {reason} · 状态未知，本次未发送指令。"
+
     def frame(self):
         self.input.guard()
         image = self.input.window.capture()

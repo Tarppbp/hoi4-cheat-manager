@@ -133,6 +133,9 @@ class FakeConsole:
             return lines if expect(lines) else []
         return [command]
 
+    def switch_skip_reason(self):
+        return "状态未知，本次未发送指令。"
+
     def switch_state(self, name):
         return self.switches.get(name)
 
@@ -159,11 +162,53 @@ class ConsoleTest(unittest.TestCase):
             self.assertTrue(all(item not in console.sent for item in ("ic", "it", "allowtraits", "ff", "nocb", "tp", "gain_xp 10000")))
             self.assertEqual(console.sent[:2], ["research all", "sp_research_all"])
             self.assertEqual(console.sent[-1], "ale 999999")
-            self.assertTrue(any("ic · 当前版本或权限无法读取" in item for item in notes))
+            self.assertTrue(any("ic · 状态未知，本次未发送指令。" in item for item in notes))
         console = FakeConsole()
         run(console, [], "off", managed, registration, lambda _: None)
         self.assertCountEqual(console.sent, [name + " 0" for name in FOCUS])
         self.assertFalse(managed)
+
+    def test_five_native_switches_are_only_sent_on_the_first_pass(self):
+        from cheat_manager.runner import run
+        commands = ("yesman", "nocb", "tp", "ic", "it")
+        entries = [entry(name, SWITCH) for name in commands]
+        console = FakeConsole()
+        console.switches = dict.fromkeys(commands, False)
+        managed = set()
+        for attempt in range(2):
+            console.sent.clear()
+            rows = []
+            run(console, entries, "all", managed, {}, lambda _: None, on_result=rows.append)
+            self.assertCountEqual(console.sent, commands if attempt == 0 else ())
+            self.assertTrue(all(console.switches.values()))
+            self.assertEqual(len(rows), 5)
+            self.assertTrue(all(row.status == "已确认" for row in rows))
+            self.assertTrue(all("已是开启状态" in row.detail for row in rows) if attempt else
+                            all("游戏状态确认已开启" in row.detail for row in rows))
+
+    def test_unsupported_build_and_unmapped_command_have_distinct_skip_reasons(self):
+        from cheat_manager.console import Console
+        from cheat_manager.i18n import translate
+        from cheat_manager.win32 import NativeSwitches, STEAM_27269202, SWITCH_LAYOUTS
+        reader = NativeSwitches.__new__(NativeSwitches)
+        reader.game = Mock()
+        reader.game.valid.return_value = True
+        reader.tooltip = None
+        console = Console.__new__(Console)
+        console.version = "1.20.2.0"
+        console.switches = reader
+        for digest, expected in (("unknown", "此游戏构建尚未适配开关识别"),
+                                 (STEAM_27269202, "此游戏构建尚未适配这条指令")):
+            reader.digest = digest
+            reader.layout = SWITCH_LAYOUTS.get(digest, {})
+            self.assertIsNone(reader.read("unmapped"))
+            reason = console.switch_skip_reason()
+            self.assertIn(expected, reason)
+            self.assertIn("本次未发送指令", reason)
+            translated = translate(reason, "en")
+            self.assertIn("State unknown. No command was sent.", translated)
+            self.assertNotRegex(translated, r"[\u3400-\u9fff]")
+            self.assertIn(console.version, translated)
 
     def test_focus_never_sends_an_unverified_setter(self):
         from cheat_manager.runner import run

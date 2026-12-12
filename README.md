@@ -4,13 +4,15 @@
 
 [下载 Windows x64 稳定版](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
 
-Microsoft Defender 已扫描 v1.0.2 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.2/HOI4-Cheat-Manager-v1.0.2-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.2/SHA256SUMS.txt)
+Microsoft Defender 已扫描 v1.0.3 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.3/HOI4-Cheat-Manager-v1.0.3-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.3/SHA256SUMS.txt)
 
 [English guide](docs/README.en.md)
 
 ![简体中文主界面，含语言切换和作弊列表](docs/main-window.png)
 
 [查看英文界面](docs/main-window-en.png)
+
+新版调整了深浅主题、列表行距和大字号布局。宽窗口可直接在指令详情中勾选或取消。搜索框按 ↓ 定位第一条结果，按 Esc 清除筛选。在列表中按空格切换勾选，双击编辑。筛选只改变显示范围，执行前请核对全部已选指令。
 
 ## 第一次使用
 

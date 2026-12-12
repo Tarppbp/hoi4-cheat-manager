@@ -58,12 +58,13 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 浅色	Light
 深色	Dark
 删除方案	Delete preset
-清除筛选	Clear filters
+清除筛选	Reset
 编辑	Edit
 删除	Delete
 取消勾选	Clear
 勾选结果	Select
 删除作弊方案	Delete preset
+双击编辑指令，按空格切换勾选。	Double-click to edit. Press Space to select or clear a command.
 选择一条指令以查看效果、参数和适用条件。	Select a command to see its effect, arguments and conditions.
 自定义指令	Custom command
 请查看本机游戏文档确认指令效果和限制。	See your game documentation for effects and limitations.
@@ -153,7 +154,7 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 当前方案	Preset
 默认方案	Default preset
 另存为…	Save as…
-搜索作弊	Search cheats
+搜索作弊	Search
 仅已勾选	Selected only
 添加	Add
 指令详情	Command details

@@ -1,6 +1,7 @@
 """Preset metadata, hotkeys, configuration and execution planning."""
 
 from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -202,18 +203,22 @@ def clean_profile_name(value):
     return value
 
 
+@lru_cache(maxsize=2048)
+def _search_text(command, kind, language):
+    spec = SPECS.get(command.split()[0].casefold())
+    labels = (spec.label, *spec.aliases) if spec else ("自定义",)
+    fields = (command, kind, *labels)
+    if language != DEFAULT_LANGUAGE:
+        fields += tuple(translate(field, language) for field in fields)
+    return " ".join(fields).casefold()
+
+
 def filtered_entries(entries, query, kind=None, checked_only=False, language=DEFAULT_LANGUAGE):
     terms = query.casefold().split()
     for index, item in enumerate(entries):
         if (kind and item.kind != kind) or (checked_only and not item.checked):
             continue
-        if not terms:
-            yield index, item
-            continue
-        spec = SPECS.get(item.code)
-        labels = (spec.label, *spec.aliases) if spec else ("自定义",)
-        fields = (item.command, item.kind, *labels)
-        text = " ".join((*fields, *(translate(field, language) for field in fields))).casefold()
+        text = _search_text(item.command, item.kind, language) if terms else ""
         if all(term in text for term in terms):
             yield index, item
 

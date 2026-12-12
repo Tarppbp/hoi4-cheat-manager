@@ -33,10 +33,10 @@ from .win32 import (FocusHandoff, GameInput, HotkeyListener, Interrupted, Native
                     find_game, wait_modifiers)
 
 COLORS = {
-    True: dict(bg="#12191e", card="#1a242c", input="#222f39", stripe="#1e2a33", ink="#edf3f5", muted="#a8bac3",
-               line="#34454f", accent="#8fe2b5", select="#2e4842", accent_ink="#10251c", warning="#f1c17e"),
-    False: dict(bg="#eaf0f1", card="#ffffff", input="#f1f5f6", stripe="#f6f9f9", ink="#18292f", muted="#50666e",
-                line="#c9d6db", accent="#17694d", select="#d9eee6", accent_ink="#ffffff", warning="#80501b"),
+    True: dict(bg="#10151f", card="#192231", input="#212e41", stripe="#1c2738", ink="#f1f5fd", muted="#aebed4",
+               line="#324056", accent="#70daca", select="#204a51", accent_ink="#092624", warning="#ffce88"),
+    False: dict(bg="#f0f4fa", card="#ffffff", input="#ffffff", stripe="#f6f9fd", ink="#17263c", muted="#50637c",
+                line="#d5dfed", accent="#006f68", select="#cef1eb", accent_ink="#ffffff", warning="#945109"),
 }
 FONT = "Microsoft YaHei UI"
 CHEAT_BUTTONS = {"all": "执行已选作弊", "off": "关闭持续作弊", "refill": "补充资源与装备", "leader": "增加将领经验"}
@@ -153,6 +153,7 @@ class App:
         self.root.option_add("*TCombobox*Listbox.selectBackground", p["select"])
         self.root.option_add("*TCombobox*Listbox.selectForeground", p["ink"])
         style.configure("Panel.TFrame", background=p["card"], bordercolor=p["line"], relief="solid")
+        style.configure("AccentBar.TFrame", background=p["accent"])
         style.configure("CardBody.TFrame", background=p["card"])
         style.configure("Card.TLabel", background=p["card"])
         style.configure("CardMuted.TLabel", background=p["card"], foreground=p["muted"], font=self.face(18))
@@ -173,11 +174,15 @@ class App:
         for name in ("Toolbar.TButton", "Toolbar.Accent.TButton", "Toolbar.TEntry", "Toolbar.TCombobox"):
             style.configure(name, padding=(8, 2))
         style.configure("Muted.TLabel", foreground=p["muted"], background=p["bg"])
-        style.configure("TNotebook", background=p["bg"], bordercolor=p["line"], lightcolor=p["line"], darkcolor=p["line"])
-        style.configure("TNotebook.Tab", background=p["input"], foreground=p["muted"],
-                        font=self.face(18), padding=(10, 3))
-        style.map("TNotebook.Tab", background=[("selected", p["select"]), ("active", p["input"])],
-                  foreground=[("selected", p["ink"]), ("active", p["ink"])])
+        style.configure("TNotebook", background=p["bg"], borderwidth=0, tabmargins=0,
+                        bordercolor=p["bg"], lightcolor=p["bg"], darkcolor=p["bg"])
+        style.layout("TNotebook.Tab", [("Notebook.padding", {"sticky": "nswe", "children": [
+            ("Notebook.focus", {"sticky": "nswe", "children": [("Notebook.label", {"sticky": "nswe"})]})
+        ]})])
+        style.configure("TNotebook.Tab", background=p["bg"], foreground=p["muted"], borderwidth=0,
+                        font=self.face(18, "bold"), padding=(16, 6))
+        style.map("TNotebook.Tab", background=[("selected", p["card"]), ("active", p["select"])],
+                  foreground=[("selected", p["accent"]), ("active", p["ink"])])
         for name in ("TEntry", "TCombobox"):
             style.configure(name, fieldbackground=p["input"], background=p["input"], foreground=p["ink"],
                             insertcolor=p["ink"], arrowcolor=p["ink"], bordercolor=p["line"],
@@ -196,7 +201,10 @@ class App:
                         bordercolor=p["line"], lightcolor=p["card"], darkcolor=p["card"], rowheight=self.px(37), font=self.face(22))
         style.configure("Treeview.Heading", background=p["input"], foreground=p["ink"], padding=(4, 6),
                         bordercolor=p["line"], lightcolor=p["input"], darkcolor=p["input"], font=self.face(19, "bold"))
-        style.configure("Preset.Treeview", font=self.face(19), rowheight=self.px(30))
+        style.configure("Preset.Treeview", font=self.face(19), rowheight=self.px(35), borderwidth=0)
+        style.configure("Toolbar.TButton", borderwidth=0, padding=(9, 4))
+        style.configure("Action.TButton", borderwidth=1)
+        style.configure("TScrollbar", gripcount=0, borderwidth=0, troughcolor=p["card"])
         style.configure("Preset.Treeview.Heading", font=self.face(17, "bold"), padding=(5, 4))
         style.map("Treeview.Heading", background=[("active", p["input"])])
         style.map("Treeview", background=[("selected", p["select"])], foreground=[("selected", p["ink"])])
@@ -214,12 +222,17 @@ class App:
         body.pack(fill="both", expand=True)
         head = ttk.Frame(body)
         head.pack(fill="x")
-        heading = f"{self.tr('HOI4 作弊管理器')} v{__version__}"
-        ttk.Label(head, text=heading, font=self.face(28, "bold")).pack(side="left")
+        ttk.Frame(head, width=5, style="AccentBar.TFrame").pack(side="left", fill="y", padx=(0, 12), pady=5)
+        ttk.Label(head, text=self.tr("HOI4 作弊管理器"), font=self.face(28, "bold")).pack(side="left")
+        ttk.Label(head, text=f"v{__version__}", font=self.face(16, "bold"), foreground=p["accent"],
+                  background=p["select"], padding=(8, 3)).pack(side="left", padx=12)
         self.language_control(head)
 
         controls = ttk.Frame(body)
         controls.pack(fill="x", pady=(4, 0))
+        self.connection_dot = ttk.Label(controls, text="●", font=self.face(13))
+        self.connection_dot.pack(side="left", padx=(0, 6))
+        self.connection.set("")
         self.refresh_connection_label()
         scale = ttk.Combobox(controls, values=tuple(f"{size}%" for size in UI_SCALES), state="readonly", width=5,
                              style="Toolbar.TCombobox")
@@ -238,13 +251,12 @@ class App:
 
         actions = ttk.Frame(body)
         actions.pack(fill="x", pady=(8, 6))
-        buttons = []
-        for index, (name, title) in enumerate(CHEAT_BUTTONS.items()):
-            button = ttk.Button(actions, text=self.tr(title), command=lambda action=name: self.request_cheat(action), width=0,
-                                style="Action.Accent.TButton" if index == 0 else "Action.TButton")
-            buttons.append(button)
-            if name == "all":
-                self.run_selected = button
+        buttons = [
+            ttk.Button(actions, text=self.tr(title), command=lambda key=name: self.request_cheat(key),
+                       width=0, style="Action.Accent.TButton" if name == "all" else "Action.TButton")
+            for name, title in CHEAT_BUTTONS.items()
+        ]
+        self.run_selected = buttons[0]
         buttons.append(ttk.Button(actions, text=self.tr("阵营管理"), command=self.open_factions,
                                   width=0, style="Action.TButton"))
         compact = None
@@ -299,8 +311,9 @@ class App:
         ttk.Button(supply, text=self.tr("指定装备补充"), command=self.request_equipment, width=0,
                    style="Toolbar.TButton").pack(side="left")
 
-        profiles = ttk.Frame(cheats)
-        profiles.pack(fill="x", pady=(0, 7))
+        tools = ttk.Frame(cheats)
+        tools.pack(fill="x", pady=(0, 7))
+        profiles = ttk.Frame(tools)
         ttk.Label(profiles, text=self.tr("当前方案"), font=self.face(18, "bold")).pack(side="left", padx=(0, 8))
         self.profile_box = ttk.Combobox(profiles, textvariable=self.profile_name, state="readonly", width=7,
                                         style="Toolbar.TCombobox")
@@ -313,11 +326,12 @@ class App:
         self.remove_profile_button.pack(side="left", padx=(7, 0))
         self.refresh_profiles()
 
-        filters = ttk.Frame(cheats)
-        filters.pack(fill="x", pady=(0, 6))
+        filters = ttk.Frame(tools)
         ttk.Label(filters, text=self.tr("搜索作弊"), style="Toolbar.TLabel").pack(side="left", padx=(0, 8))
         search_field = ttk.Entry(filters, textvariable=self.search, width=6, style="Toolbar.TEntry")
         search_field.pack(side="left", fill="x", expand=True)
+        search_field.bind("<Escape>", lambda _: self.reset_filters())
+        search_field.bind("<Down>", self.focus_first_match)
 
         def focus_search(_):
             if self.root.grab_current() is None:
@@ -339,6 +353,18 @@ class App:
                                               width=0, style="Toolbar.TButton")
         self.reset_filter_button.pack(side="left")
 
+        tools.columnconfigure(0, weight=1)
+        profiles.grid(row=0, column=0, sticky="ew")
+        filters.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+
+        def arrange_tools(event):
+            wide = event.width >= profiles.winfo_reqwidth() + filters.winfo_reqwidth() + self.px(155)
+            if wide != (filters.grid_info()["row"] == 0):
+                tools.columnconfigure(1, weight=2 if wide else 0)
+                filters.grid_configure(row=0 if wide else 1, column=int(wide),
+                                       padx=(16, 0) if wide else 0, pady=0 if wide else (6, 0))
+
+        tools.bind("<Configure>", arrange_tools)
         self.build_workspace(cheats, p)
         pages.select(page)
 
@@ -390,17 +416,16 @@ class App:
         actions.pack(fill="x", pady=(0, 6))
         self.counter = ttk.Label(actions, style="Muted.TLabel", font=self.face(18))
         self.counter.pack(side="left", padx=(0, 7))
-        self.check_matches = ttk.Button(actions, text=self.tr("勾选结果"), command=lambda: self.set_matches(True),
-                                        width=0, style="Toolbar.TButton")
-        self.check_matches.pack(side="left", padx=(0, 5))
-        self.clear_matches = ttk.Button(actions, text=self.tr("取消勾选"), command=lambda: self.set_matches(False),
-                                        width=0, style="Toolbar.TButton")
-        self.clear_matches.pack(side="left")
-        ttk.Button(actions, text=self.tr("添加"), command=self.add, width=0, style="Toolbar.Accent.TButton").pack(side="right")
-        self.delete_button = ttk.Button(actions, text=self.tr("删除"), command=self.delete, width=0, style="Toolbar.TButton")
-        self.delete_button.pack(side="right", padx=5)
-        self.edit_button = ttk.Button(actions, text=self.tr("编辑"), command=self.edit, width=0, style="Toolbar.TButton")
-        self.edit_button.pack(side="right", padx=(0, 5))
+        def toolbar_button(label, command, side="left", style="Toolbar.TButton"):
+            button = ttk.Button(actions, text=self.tr(label), command=command, width=0, style=style)
+            button.pack(side=side, padx=(0, 5))
+            return button
+
+        self.check_matches = toolbar_button("勾选结果", lambda: self.set_matches(True))
+        self.clear_matches = toolbar_button("取消勾选", lambda: self.set_matches(False))
+        toolbar_button("添加", self.add, "right", "Toolbar.Accent.TButton")
+        self.delete_button = toolbar_button("删除", self.delete, "right")
+        self.edit_button = toolbar_button("编辑", self.edit, "right")
         self.detail_button = ttk.Button(actions, text=self.tr("详情"), command=self.show_entry_details,
                                         width=0, style="Toolbar.TButton")
 
@@ -414,7 +439,7 @@ class App:
         left.pack(side="left", fill="both", expand=True)
 
         def resize(event):
-            show_inspector = event.width >= self.px(880) and event.height >= self.px(185)
+            show_inspector = event.width >= self.px(880) and event.height >= self.px(260)
             if not show_inspector and right.winfo_manager():
                 right.pack_forget()
                 self.detail_button.pack(side="right", padx=(0, 5))
@@ -430,6 +455,7 @@ class App:
         self.tree = tree = ttk.Treeview(table, columns=columns, show="headings", selectmode="browse",
                                         height=8, style="Preset.Treeview")
         self.displayed_rows = {}
+        self.counted_entries = None
         headers = ("勾选", "效果", "作弊码 / 参数", "类型")
         widths = (50, 208, 165, 101)
         minimums = (50, 140, 108, 87)
@@ -438,6 +464,7 @@ class App:
             self.tree.column(column, width=self.px(width), minwidth=self.px(minimum), anchor="center" if column == "checked" else "w",
                              stretch=column in {"label", "command"})
         self.tree.tag_configure("stripe", background=p["stripe"])
+        self.tree.tag_configure("unchecked", foreground=p["muted"])
         scrollbar = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
         horizontal = ttk.Scrollbar(table, orient="horizontal", command=self.tree.xview)
 
@@ -462,9 +489,13 @@ class App:
         inspector = ttk.Frame(right, style="Panel.TFrame", padding=(13, 10))
         inspector.pack(fill="both", expand=True, padx=(8, 0))
         ttk.Label(inspector, text=self.tr("指令详情"), style="Card.TLabel", font=self.face(22, "bold")).pack(anchor="w")
-        self.inspector_hint = ttk.Label(inspector, text=self.tr("选择一条指令以查看效果、参数和适用条件。"),
+        self.inspector_hint = ttk.Label(inspector, text=self.tr("选择一条指令以查看效果、参数和适用条件。") + "\n\n" +
+                                        self.tr("双击编辑指令，按空格切换勾选。"),
                                         style="CardMuted.TLabel", wraplength=detail_width)
         self.inspector_body = ttk.Frame(inspector, style="CardBody.TFrame")
+        self.inspector_toggle = ttk.Button(self.inspector_body, width=0, style="Action.TButton",
+                                           command=lambda: self.toggle_checked(self.index()))
+        self.inspector_toggle.pack(side="bottom", fill="x", pady=(6, 0))
         ttk.Label(self.inspector_body, textvariable=self.selected_label, style="Card.TLabel", font=self.face(22, "bold"),
                   wraplength=detail_width).pack(anchor="w", pady=(7, 0))
         ttk.Label(self.inspector_body, textvariable=self.details, style="Warning.TLabel", wraplength=detail_width).pack(
@@ -758,31 +789,33 @@ class App:
     def select_row(self, _=None):
         self.selected = self.index()
         state = "disabled" if self.selected is None else "!disabled"
-        self.edit_button.state([state])
-        self.delete_button.state([state])
-        self.detail_button.state([state])
+        for button in (self.edit_button, self.delete_button, self.detail_button):
+            button.state([state])
         if self.selected is None:
             self.inspector_body.pack_forget()
             self.inspector_hint.pack(anchor="w", pady=(7, 0))
             return
         self.inspector_hint.pack_forget()
-        self.inspector_body.pack(fill="x")
+        self.inspector_body.pack(fill="both", expand=True)
         item = self.config.entries[self.selected]
         spec = SPECS.get(item.code)
         self.selected_label.set(spec.label if spec else "自定义指令")
         self.selected_command.set(item.command)
+        self.inspector_toggle.configure(text=self.tr("取消勾选" if item.checked else "勾选"))
         self.selected_meta.set(f"{item.kind}  ·  {'已勾选' if item.checked else '未勾选'}")
         self.details.set(spec.risk if spec else "请查看本机游戏文档确认指令效果和限制。")
 
     def refresh(self):
-        prior = self.tree.yview()
-        visible = list(self.matches())
         rows = {}
-        for row, (index, item) in enumerate(visible):
+        visible_checked = 0
+        for row, (index, item) in enumerate(self.matches()):
+            visible_checked += item.checked
             spec = SPECS.get(item.code)
             values = ("☑" if item.checked else "☐", self.tr(spec.label if spec else "自定义"),
                       item.command, self.tr(item.kind))
             tags = ("stripe",) if row % 2 else ()
+            if not item.checked:
+                tags += ("unchecked",)
             rows[index] = values, tags
             if index not in self.displayed_rows:
                 self.tree.insert("", "end", iid=str(index), values=values, tags=tags)
@@ -793,36 +826,52 @@ class App:
             self.tree.delete(*map(str, removed))
         if rows.keys() != self.displayed_rows.keys():
             self.tree.set_children("", *map(str, rows))
+            if self.search.get():
+                self.tree.yview_moveto(0)
         self.displayed_rows = rows
         total = len(self.config.entries)
-        checked = sum(item.checked for item in self.config.entries)
-        count = len(execution_plan(self.config.entries, "all", set()))
-        self.run_selected.configure(text=self.tr("执行已选作弊 · {0}").format(count))
-        self.run_selected.state(["!disabled" if count else "disabled"])
-        self.counter.configure(text=self.tr(f"{checked} / {total} 已勾选" + (f" · 显示 {len(visible)} 条" if len(visible) != total else "")))
-        if visible:
+        # Filtering only changes the visible rows. Execution still uses the whole profile.
+        entries = tuple(self.config.entries)
+        if entries != self.counted_entries:
+            self.counted_entries = entries
+            self.checked_count = sum(item.checked for item in entries)
+            count = len(execution_plan(entries, "all", set()))
+            self.run_selected.configure(text=self.tr("执行已选作弊 · {0}").format(count))
+            self.run_selected.state(["!disabled" if count else "disabled"])
+        counter = self.tr("{0} / {1} 已勾选").format(self.checked_count, total)
+        if len(rows) != total:
+            counter = self.tr("显示 {0} 条").format(len(rows))
+        self.counter.configure(text=counter)
+        if rows:
             self.empty_table.place_forget()
         else:
             self.empty_table.configure(text=self.tr("没有匹配的指令" if total else "当前方案无指令"))
             self.empty_table.place(relx=0.5, rely=0.5, anchor="center")
-        self.check_matches.state(["!disabled" if any(not item.checked for _, item in visible) else "disabled"])
-        self.clear_matches.state(["!disabled" if any(item.checked for _, item in visible) else "disabled"])
+        self.check_matches.state(["!disabled" if visible_checked < len(rows) else "disabled"])
+        self.clear_matches.state(["!disabled" if visible_checked else "disabled"])
         filtering = self.search.get() or self.kind_filter.get() != ALL_KINDS or self.checked_filter.get()
         self.reset_filter_button.state(["!disabled" if filtering else "disabled"])
-        if self.selected is not None and self.tree.exists(str(self.selected)):
+        if self.selected in rows:
             if self.index() != self.selected:
                 self.tree.selection_set(str(self.selected))
             self.tree.focus(str(self.selected))
         elif self.tree.selection():
             self.tree.selection_remove(*self.tree.selection())
-        if prior:
-            self.tree.yview_moveto(prior[0])
         self.select_row()
 
     def matches(self):
         kind = self.kind_filter.get()
         return filtered_entries(self.config.entries, self.search.get(),
                                 None if kind == ALL_KINDS else kind, self.checked_filter.get(), self.config.language)
+
+    def focus_first_match(self, _):
+        first = next(iter(self.displayed_rows), None)
+        if first is not None:
+            self.tree.focus_set()
+            self.tree.selection_set(str(first))
+            self.tree.focus(str(first))
+            self.tree.see(str(first))
+        return "break"
 
     def choose_kind(self, kind):
         self.kind_filter.set(kind)
@@ -859,7 +908,7 @@ class App:
         if index is not None:
             entries = self.config.entries.copy()
             item = entries[index]
-            entries[index] = entry(item.command, item.kind, not item.checked)
+            entries[index] = replace(item, checked=not item.checked)
             if self.commit(entries=entries):
                 self.refresh()
         return "break"
@@ -1072,6 +1121,7 @@ class App:
         message = f"{state}  ·  {self.config.hotkeys['show']}"
         if self.connection.raw != message:
             self.connection.set(message)
+            self.connection_dot.configure(foreground=COLORS[self.config.dark]["accent" if self.ui_game else "muted"])
 
     def return_to_game(self):
         game = self.game_for_ui()

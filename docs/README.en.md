@@ -2,7 +2,9 @@
 
 [Stable Windows x64 download](https://github.com/Tarppbp/hoi4-cheat-manager/releases/latest) · [简体中文](../README.md)
 
-Microsoft Defender scanned the v1.0.2 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.2/HOI4-Cheat-Manager-v1.0.2-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.2/SHA256SUMS.txt)
+Microsoft Defender scanned the v1.0.3 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.3/HOI4-Cheat-Manager-v1.0.3-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.3/SHA256SUMS.txt)
+
+The updated light and dark themes use roomier rows and adapt to larger text. In wide windows, select or clear a command from its details panel. In the search box, press ↓ to focus the first result or Esc to reset filters. In the list, press Space to toggle a selection or double-click to edit. Filtering changes visibility only. Review the full selection before running it.
 
 ![English desktop interface](main-window-en.png)
 

@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .target_tools import MAP_ACTIONS, search_places
+from .ui_utils import watch_input
 
 
 class TerritoryPicker:
@@ -48,7 +49,7 @@ class TerritoryPicker:
         ttk.Label(footer, textvariable=self.status, style="Muted.TLabel", wraplength=420).pack(side="left", fill="x", expand=True)
         self.use = ttk.Button(footer, text=self.tr("使用所选地点"), style="Accent.TButton", command=self.accept, state="disabled")
         self.use.pack(side="right")
-        self.query.trace_add("write", lambda *_: self.render() if self.places else None)
+        watch_input(window, self.query, lambda *_: self.render() if self.places else None)
         tree.bind("<<TreeviewSelect>>", lambda _: self.use.configure(state="normal" if tree.selection() else "disabled"))
         tree.bind("<Double-1>", lambda event: self.accept() if tree.identify_row(event.y) else None)
         window.bind("<Return>", lambda _: self.accept())

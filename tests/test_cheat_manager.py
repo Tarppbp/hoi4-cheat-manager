@@ -29,6 +29,32 @@ class FeedbackTest(unittest.TestCase):
 
 
 class PresetTest(unittest.TestCase):
+    def test_search_recognizes_player_terms_without_altering_executable_names(self):
+        rows = defaults().entries
+        queries = {"ＴＰ": "tp", "瞬移": "tp", "同意外交": "yesman", "解除外交限制": "nocb",
+                   "瞬间制造": "ic", "快速训练": "it", "瞬移 teleport": "tp"}
+        for query, command in queries.items():
+            for language in ("zh-CN", "en"):
+                matches = [item.command for _, item in filtered_entries(rows, query, language=language)]
+                self.assertEqual(matches, [command])
+        self.assertEqual(len(rows), 19)
+        self.assertEqual(list(filtered_entries([entry("teleport", SWITCH)], "tp"))[0][0], 0)
+
+    def test_visible_count_uses_same_deduplication_as_execution(self):
+        rows = [*defaults().entries, entry("teleport", SWITCH), entry("tp 123", ONCE),
+                entry("pp 9999", ADJUST), entry("pp 13", ADJUST, False)]
+        count = len({item.identity for item in rows if item.checked})
+        self.assertEqual(count, 20)
+        self.assertEqual(count, len(execution_plan(rows, "all", set())))
+
+    def test_preview_switch_support_uses_game_build(self):
+        from cheat_manager.win32 import STEAM_27269202, supports_switch
+        for command in ("tp", "nocb", "yesman", "ic", "it"):
+            self.assertTrue(supports_switch(STEAM_27269202, command))
+            self.assertFalse(supports_switch("unrecognized", command))
+        for command in ("allowtraits", "instant_wargoal", "roic"):
+            self.assertFalse(supports_switch(STEAM_27269202, command))
+
     def test_legacy_entries_remain_editable_in_separate_profiles(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "presets.json"
@@ -80,6 +106,38 @@ class PresetTest(unittest.TestCase):
             for unsafe in ("pp 9999\nxp 12", "run outside.txt", "savegame", "pp 1; xp 2", "load test"):
                 with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
                     entry(unsafe, ONCE)
+
+    def test_locked_preset_retries_without_overwriting_on_permanent_failure(self):
+        import os
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "presets.json"
+            original = defaults()
+            save_config(path, original)
+            edited = original.copy_profile("新方案")
+            edited.entries[0] = replace(edited.entries[0], checked=False)
+            with patch("cheat_manager.model.time.sleep"), patch(
+                "cheat_manager.model.os.replace", side_effect=PermissionError
+            ) as blocked:
+                with self.assertRaises(PermissionError):
+                    save_config(path, edited)
+            self.assertEqual(blocked.call_count, 4)
+            self.assertEqual(load_config(path), original)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+            replace_file = os.replace
+            attempts = []
+
+            def briefly_locked(source, destination):
+                attempts.append(source)
+                if len(attempts) == 1:
+                    raise PermissionError
+                replace_file(source, destination)
+
+            with patch("cheat_manager.model.os.replace", briefly_locked):
+                save_config(path, edited)
+            self.assertEqual(load_config(path), edited)
+            self.assertEqual(attempts[0], attempts[1])
 
     def test_action_routing(self):
         config = defaults()

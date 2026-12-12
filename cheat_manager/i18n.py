@@ -10,11 +10,35 @@ DEFAULT_LANGUAGE = "zh-CN"
 # A tab is reserved as the separator, so UI titles may contain vertical bars.
 _MESSAGES = r"""
 语言	Language
+{0} 国 · {1} 阵营 · {2}	{0} countries · {1} factions · {2}
+投降	Surrender
+退出	Leave
+加入	Join
+移出	Remove
+增员	Add
+详情与执行	Details & run
+1 条指令	1 command
+AI 退出规则	AI exit rule
+解散	Disband
+转移成员	Transfer
+指定领导国	Set leader
+更名所选阵营	Rename
+新建	Create
 作弊列表	Cheats
 补给与军备	Supplies & equipment
 HOI4 作弊管理器	HOI4 Cheat Manager
 HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 所有类型	All types
+执行全部勾选 · {0}	Run checked · {0}
+另有 {0} 条已勾选	{0} hidden checks
+当前版本未适配此开关，执行时会跳过。	This switch will be skipped on this build.
+上次结果 · {0}	Last result · {0}
+仅执行此条	Run this only
+含列表外 {0} 条指令	{0} commands outside the visible list
+版本未适配，预计跳过 {0} 条	Unsupported on this build · {0} likely skipped
+预计跳过	Likely skipped
+{0} 项结果	{0} results
+已保存。清除筛选可查看这条指令。	Saved. Reset filters to see this command.
 执行已选作弊	Run selected
 执行所选	Run selected
 关闭持续作弊	Turn off

@@ -1,7 +1,8 @@
 """A Chinese faction workspace integrated with the desktop application."""
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import json
+from unicodedata import normalize
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
@@ -12,10 +13,22 @@ from .model import DATA, atomic_json
 from .surrender import DEFAULT_SCORE_PERCENT, Surrender, SurrenderQuery, checked_surrender, parse_score_percent
 from .target_tools import MAP_ACTIONS, TARGET_ACTIONS, MapChange, MapQuery, TargetCommand, checked_target, map_id
 from .territory_ui import TerritoryPicker
+from .ui_utils import watch_input
 
 ROLE_ORDER = {"领导国": 0, "成员": 1, "无阵营": 2}
 COLUMNS = ("tag", "name", "group", "role", "government", "overlord", "war")
 HEADINGS = ("代码", "国家", "阵营", "身份", "政体", "宗主国", "交战")
+
+
+@dataclass(frozen=True)
+class CountryRow:
+    values: tuple[str, ...]
+    role: str
+    search_text: str
+
+    def sort_key(self, column):
+        value = ROLE_ORDER[self.role] if column == "role" else self.values[COLUMNS.index(column)].casefold()
+        return value, self.values[0]
 
 
 class FactionPanel:
@@ -33,87 +46,114 @@ class FactionPanel:
         self.map_picker = None
         self.sort_column = "tag"
         self.sort_descending = False
+        self.country_rows = {}
+        self.country_order = []
+        self.map_labels = ()
         self.options_path = DATA / "faction_options.json"
         self.presets_path = DATA / "faction_presets.json"
         self.options = Options()
         self.presets = {}
         self.window = window = tk.Toplevel(app.root)
         window.title(self.tr("Faction Manager | 阵营与国际组织管理器"))
-        window.geometry(f"{min(1200, window.winfo_screenwidth() - 36)}x{min(780, window.winfo_screenheight() - 90)}")
-        window.minsize(800, 620)
+        window.geometry(f"{min(app.px(1100), window.winfo_screenwidth() - 36)}x{min(app.px(760), window.winfo_screenheight() - 90)}")
+        window.minsize(min(max(800, app.px(640)), window.winfo_screenwidth() - 36),
+                       min(660, window.winfo_screenheight() - 90))
         window.config(background=colors["bg"])
         window.protocol("WM_DELETE_WINDOW", window.withdraw)
         self.status = app.display_text("进入游戏后，从主界面打开阵营管理。")
         self.search = tk.StringVar()
         self.picker = tk.StringVar()
         self.role_filter = tk.StringVar(value="全部身份")
-        self.selection_info = app.display_text("等待游戏数据")
+        self.selection_info = tk.StringVar(value=self.tr("等待游戏数据"))
         self.data_label = app.display_text("未连接")
         self.group_labels = {}
         self.btn = {}
         self.load_settings()
-        frame = ttk.Frame(window, padding=18)
+        frame = ttk.Frame(window, padding=(14, 8))
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(5, weight=1)
         head = ttk.Frame(frame)
         head.grid(row=0, column=0, sticky="ew")
-        ttk.Label(head, text=self.tr("阵营管理器"), font=app.face(24, "bold")).pack(side="left")
-        app.language_control(head)
-        ttk.Button(head, text=self.tr("刷新游戏数据"), style="Accent.TButton", command=self.refresh).pack(side="right", padx=(0, 10))
-        ttk.Label(frame, textvariable=self.data_label, style="Muted.TLabel").grid(row=1, column=0, sticky="ew", pady=(4, 9))
+        heading = ttk.Label(head, text=self.tr("阵营管理器"), font=app.face(24, "bold"))
+        heading.pack(side="left")
+        self.compact_data = tk.StringVar(value=self.tr("阵营管理器"))
+        compact_heading = ttk.Label(head, textvariable=self.compact_data, style="Toolbar.TLabel")
+        app.language_control(head, caption=False)
+        ttk.Button(head, text=self.tr("刷新游戏数据"), width=0, style="Accent.TButton", command=self.refresh).pack(side="right", padx=(0, 10))
+        data_line = ttk.Label(frame, textvariable=self.data_label, style="Status.TLabel")
+        data_line.grid(row=1, column=0, sticky="ew", pady=(2, 3))
 
         search = ttk.Frame(frame)
-        search.grid(row=3, column=0, sticky="ew", pady=(8, 0))
-        ttk.Label(search, text=self.tr("搜索国家或阵营")).pack(side="left", padx=(0, 8))
-        ttk.Entry(search, textvariable=self.search).pack(side="left", fill="x", expand=True, padx=(0, 16))
-        ttk.Label(search, text=self.tr("目标阵营")).pack(side="left", padx=(0, 8))
-        self.faction_field = ttk.Combobox(search, textvariable=self.picker, state="readonly", width=25)
+        search.grid(row=3, column=0, sticky="ew", pady=(4, 0))
+        ttk.Label(search, text=self.tr("搜索国家或阵营"), style="Toolbar.TLabel").pack(side="left", padx=(0, 8))
+        field = ttk.Entry(search, textvariable=self.search, width=9, style="Toolbar.TEntry")
+        field.pack(side="left", fill="x", expand=True)
+        field.bind("<Escape>", lambda _: self.clear_country_filters())
+        self.reset_search = ttk.Button(search, text=self.tr("清除筛选"), command=self.clear_country_filters,
+                                       width=0, style="Toolbar.TButton")
+        self.reset_search.pack(side="left", padx=(5, 14))
+        ttk.Label(search, text=self.tr("目标阵营"), style="Toolbar.TLabel").pack(side="left", padx=(0, 8))
+        self.faction_field = ttk.Combobox(search, textvariable=self.picker, state="readonly", width=17,
+                                          style="Toolbar.TCombobox")
         self.faction_field.pack(side="right")
         self.faction_field.bind("<<ComboboxSelected>>", self.describe)
 
         filters = ttk.Frame(frame)
-        filters.grid(row=4, column=0, sticky="ew", pady=(7, 0))
-        ttk.Label(filters, text=self.tr("阵营身份")).pack(side="left", padx=(0, 8))
+        filters.grid(row=4, column=0, sticky="ew", pady=(4, 0))
+        ttk.Label(filters, text=self.tr("阵营身份"), style="Toolbar.TLabel").pack(side="left", padx=(0, 8))
         roles = {self.tr(role): role for role in ("全部身份", *ROLE_ORDER)}
-        self.role_box = role_box = ttk.Combobox(filters, values=tuple(roles), state="readonly", width=11)
+        self.role_box = role_box = ttk.Combobox(filters, values=tuple(roles), state="readonly", width=9,
+                                                  style="Toolbar.TCombobox")
         role_box.set(self.tr(self.role_filter.get()))
         role_box.pack(side="left")
         role_box.bind("<<ComboboxSelected>>", lambda _: self.choose_role(roles[role_box.get()]))
-        self.btn["country"] = ttk.Button(filters, text=self.tr("编辑国家"), style="Accent.TButton", command=self.edit_country)
+        self.btn["country"] = ttk.Button(filters, text=self.tr("编辑国家"), width=0, style="Accent.TButton", command=self.edit_country)
         self.btn["country"].pack(side="right")
-        self.btn["civil_war"] = ttk.Button(filters, text=self.tr("发起内战"), command=self.civil_war_dialog)
+        self.btn["civil_war"] = ttk.Button(filters, text=self.tr("发起内战"), width=0, style="Toolbar.TButton", command=self.civil_war_dialog)
         self.btn["civil_war"].pack(side="right", padx=(0, 8))
-        self.btn["surrender"] = ttk.Button(filters, text=self.tr("定向投降"), command=self.open_surrender)
+        self.btn["surrender"] = ttk.Button(filters, text=self.tr("定向投降"), width=0, style="Toolbar.TButton", command=self.open_surrender)
         self.btn["surrender"].pack(side="right", padx=(0, 8))
 
         table = ttk.Frame(frame)
-        table.grid(row=5, column=0, sticky="nsew", pady=(10, 3))
+        table.grid(row=5, column=0, sticky="nsew", pady=(5, 1))
         self.tree = ttk.Treeview(table, columns=COLUMNS, show="headings",
-                                 selectmode="browse", height=9)
-        for column, size in zip(COLUMNS, (65, 165, 160, 120, 130, 85, 70)):
-            self.tree.column(column, width=app.px(size), minwidth=app.px(44),
+                                 selectmode="browse", height=9, style="Preset.Treeview")
+        widths = (68, 178, 150, 165, 150, 106, 88) if app.config.language == "en" else (65, 165, 160, 120, 130, 85, 70)
+        for column, size in zip(COLUMNS, widths):
+            self.tree.column(column, width=app.px(size), minwidth=app.px(min(88, size)),
                              stretch=column in {"name", "group", "government"})
+        for column in COLUMNS:
+            self.tree.heading(column, anchor="w", command=lambda key=column: self.sort_by(key))
         self.update_headings()
+        self.reset_search.state(["disabled"])
         scroll = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
         horizontal = ttk.Scrollbar(table, orient="horizontal", command=self.tree.xview)
-        self.tree.configure(yscrollcommand=scroll.set, xscrollcommand=horizontal.set)
-        horizontal.pack(side="bottom", fill="x")
+        def scroll_columns(first, last):
+            horizontal.set(first, last)
+            if float(first) > 0 or float(last) < 1:
+                if not horizontal.winfo_manager():
+                    horizontal.pack(side="bottom", fill="x", before=self.tree)
+            else:
+                horizontal.pack_forget()
+
+        self.tree.configure(yscrollcommand=scroll.set, xscrollcommand=scroll_columns)
         scroll.pack(side="right", fill="y")
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", self.describe)
-        self.search.trace_add("write", lambda *_: self.render_rows())
+        watch_input(window, self.search, lambda *_: self.render_rows())
         selection_card = ttk.Frame(frame, style="Panel.TFrame", padding=(10, 5))
         selection_card.grid(row=6, column=0, sticky="ew", pady=4)
         self.surrender_result_button = ttk.Button(selection_card, text=self.tr("上次和谈结果"),
                                                   command=self.open_surrender_result)
-        ttk.Label(selection_card, textvariable=self.selection_info, style="CardMuted.TLabel",
-                  wraplength=650).pack(side="left", fill="x", expand=True)
+        info = ttk.Label(selection_card, textvariable=self.selection_info, style="CardMuted.TLabel", width=1)
+        info.pack(side="left", fill="x", expand=True)
+        info.bind("<Configure>", lambda event: info.configure(wraplength=max(200, event.width - 4)))
 
         self.tabs = tabs = ttk.Notebook(frame)
         tabs.grid(row=2, column=0, sticky="ew", pady=(5, 0))
-        toolbar = ttk.Frame(tabs, padding=(7, 7))
-        rules = ttk.Frame(tabs, padding=(7, 7))
+        toolbar = ttk.Frame(tabs, padding=(4, 3))
+        rules = ttk.Frame(tabs, padding=(4, 3))
         tabs.add(toolbar, text=self.tr("阵营操作"))
         tabs.add(rules, text=self.tr("规则与预设"))
         self.tool_pages = {name: ttk.Frame(tabs, padding=8) for name in ("territory", "target")}
@@ -121,14 +161,15 @@ class FactionPanel:
         tabs.add(self.tool_pages["target"], text=self.tr("指定目标指令"))
         self.build_territory(self.tool_pages["territory"])
         self.build_target_commands(self.tool_pages["target"])
-        actions = ("create", "rename", "lead", "add", "remove", "join", "leave", "transfer", "dissolve")
-        for index, key in enumerate(actions):
-            self.btn[key] = ttk.Button(toolbar, text=self.tr(LABELS[key]), command=lambda kind=key: self.action(kind))
-            self.btn[key].grid(row=index // 5, column=index % 5, padx=(0, 7), pady=(0, 5), sticky="ew")
+        actions = {"create": "新建", "rename": "更名所选阵营", "lead": "指定领导国", "add": "添加成员",
+                   "remove": "移除成员", "join": "玩家加入", "leave": "玩家退出", "transfer": "转移成员",
+                   "dissolve": "解散", "lock": "AI 退出规则"}
+        for index, (key, label) in enumerate(actions.items()):
+            self.btn[key] = ttk.Button(toolbar, text=self.tr(label), width=0, style="Toolbar.TButton",
+                                       command=lambda kind=key: self.action(kind))
+            self.btn[key].grid(row=index // 5, column=index % 5, padx=3, pady=2, sticky="ew")
         for column in range(5):
             toolbar.columnconfigure(column, weight=1)
-        self.btn["lock"] = ttk.Button(toolbar, text=self.tr("设置 AI 退出限制"), command=lambda: self.action("lock"))
-        self.btn["lock"].grid(row=1, column=4, padx=(0, 7), pady=(0, 5), sticky="ew")
 
         preferences = ttk.Frame(rules)
         preferences.pack(fill="x", pady=(4, 5))
@@ -143,9 +184,29 @@ class FactionPanel:
         presets.pack(fill="x")
         ttk.Button(presets, text=self.tr("保存当前阵营为预设"), command=self.save_preset).pack(side="left", padx=(0, 7))
         ttk.Button(presets, text=self.tr("选择并应用预设"), command=self.choose_preset).pack(side="left")
-        footer = ttk.Label(frame, textvariable=self.status, wraplength=750)
+        footer = ttk.Label(frame, textvariable=self.status, style="Status.TLabel", wraplength=750)
         footer.grid(row=7, column=0, sticky="ew", pady=(8, 0))
-        frame.bind("<Configure>", lambda event: footer.configure(wraplength=max(380, event.width - 36)))
+        def fit_workspace(event):
+            footer.configure(wraplength=max(380, event.width - 30))
+            short = event.height < app.px(510)
+            if short and heading.winfo_manager():
+                heading.pack_forget()
+                compact_heading.pack(side="left")
+                data_line.grid_remove()
+            elif not short and compact_heading.winfo_manager():
+                compact_heading.pack_forget()
+                heading.pack(side="left")
+                data_line.grid()
+            brief = event.width < app.px(760)
+            labels = {"add": "增员", "remove": "移出", "join": "加入", "leave": "退出",
+                      "lead": "领导国", "rename": "更名", "surrender": "投降", "civil_war": "内战"}
+            for key, label in labels.items():
+                full = actions.get(key, "定向投降" if key == "surrender" else "发起内战")
+                value = self.tr(label if brief else full)
+                if value != self.btn[key].cget("text"):
+                    self.btn[key].configure(text=value)
+
+        frame.bind("<Configure>", fit_workspace)
         country_workspace = (search, filters, table, selection_card)
 
         def layout_tabs(_=None):
@@ -233,7 +294,7 @@ class FactionPanel:
             if leader == target:
                 self.picker.set(label)
                 break
-        if selected and self.tree.exists(selected):
+        if selected and selected in self.tree.get_children():
             self.tree.selection_set(selected)
             self.tree.see(selected)
         self.status.set(status)
@@ -241,6 +302,11 @@ class FactionPanel:
         self.describe()
         if not visible:
             self.window.withdraw()
+
+    def clear_country_filters(self):
+        self.role_filter.set("全部身份")
+        self.role_box.set(self.tr("全部身份"))
+        self.search.set("")
 
     def choose_role(self, role):
         self.role_filter.set(role)
@@ -275,16 +341,22 @@ class FactionPanel:
             ordered = sorted(self.snapshot.factions.values(), key=lambda item: (item.name.casefold(), item.leader))
             self.group_labels = {f"{group.name} · {group.leader}": group.leader for group in ordered}
             rules = "已识别规则子 Mod" if self.snapshot.bridge else "可使用原生阵营操作"
+            self.compact_data.set(self.tr("{0} 国 · {1} 阵营 · {2}").format(
+                len(self.snapshot.countries), len(ordered), self.snapshot.player))
             self.data_label.set(f"{len(self.snapshot.countries)} 个国家  ·  {len(ordered)} 个阵营  ·  "
                                 f"玩家 {self.snapshot.player}  ·  {rules}")
+        else:
+            self.compact_data.set(self.tr("阵营管理器"))
         keys = tuple(self.group_labels)
         self.faction_field["values"] = keys
         self.picker.set(next((label for label, code in self.group_labels.items() if code == previous), keys[0] if keys else ""))
         labels = tuple(sorted(self.country_label(nation) for nation in self.snapshot.countries.values())) if self.snapshot else ()
         for picker in (self.target_country, self.target_opponent):
             picker.configure(values=labels)
+        self.map_labels = tuple(sorted(self.map_country_label(nation)
+                                       for nation in self.snapshot.countries.values())) if self.snapshot else ()
         self.filter_map_countries()
-        self.render_rows()
+        self.rebuild_countries()
 
     @staticmethod
     def country_label(nation):
@@ -355,14 +427,15 @@ class FactionPanel:
             self.invalidate_map_preview()
 
         mode.bind("<<ComboboxSelected>>", change_mode)
-        self.map_number.trace_add("write", edit_number)
-        self.map_country.trace_add("write", edit_country)
+        watch_input(self.window, self.map_number, edit_number)
+        watch_input(self.window, self.map_country, edit_country)
 
     def filter_map_countries(self):
         query = self.map_country.get().strip().casefold()
-        labels = sorted(self.map_country_label(country) for country in self.snapshot.countries.values()) if self.snapshot else []
-        self.map_recipient.configure(values=labels if query in {label.casefold() for label in labels} else
-                                     [label for label in labels if query in label.casefold()])
+        labels = self.map_labels
+        if query and not any(query == label.casefold() for label in labels):
+            labels = [label for label in labels if query in label.casefold()]
+        self.map_recipient.configure(values=labels)
 
     def map_country_label(self, nation):
         alias = self.aliases.get(nation.tag, "")
@@ -536,51 +609,80 @@ class FactionPanel:
             row=1, column=4, padx=(8, 0))
         show_fields()
 
+    def country_row(self, nation):
+        code = nation.tag
+        group = self.snapshot.membership.get(code)
+        alias = self.aliases.get(code, "")
+        label = nation.name
+        if alias and alias not in label and not any("\u3400" <= char <= "\u9fff" for char in label):
+            label = f"{alias} · {label}"
+        role = ("领导国" if group.leader == code else "成员") if group else "无阵营"
+        government = self.tr(self.ideologies.get(nation.government, nation.government)) or "—"
+        overlord = nation.overlord or (self.tr("待核验") if nation.subject else "—")
+        faction = group.name if group else "—"
+        title = self.tr(role) + (" · " + self.tr("玩家") if nation.player else "")
+        war = self.tr("内战" if nation.civil_war else "是" if nation.war else "否")
+        values = (code, label, faction, title, government, overlord, war)
+        labels = " ".join((code, nation.name, alias, faction, government, overlord, role, title))
+        search_text = normalize("NFKC", labels).casefold()
+        return CountryRow(values, role, search_text)
+
+    def rebuild_countries(self):
+        # Only a new snapshot or language change needs to rebuild translated cells.
+        countries = self.snapshot.countries if self.snapshot else {}
+        removed = self.country_rows.keys() - countries.keys()
+        if removed:
+            self.tree.delete(*removed)
+        rows = {}
+        for code, nation in countries.items():
+            row = self.country_row(nation)
+            rows[code] = row
+            if code not in self.country_rows:
+                self.tree.insert("", "end", iid=code, values=row.values)
+            elif row != self.country_rows[code]:
+                self.tree.item(code, values=row.values)
+        self.country_rows = rows
+        self.sort_rows()
+
+    def sort_rows(self):
+        self.country_order = sorted(self.country_rows,
+                                    key=lambda code: self.country_rows[code].sort_key(self.sort_column),
+                                    reverse=self.sort_descending)
+        self.render_rows()
+
     def render_rows(self):
-        old = self.selected_country()
-        self.tree.delete(*self.tree.get_children())
-        if self.snapshot:
-            query = self.search.get().strip().casefold()
-            rows = []
-            for code, nation in self.snapshot.countries.items():
-                group = self.snapshot.membership.get(code)
-                aliases = self.aliases.get(code, "")
-                label = nation.name
-                if aliases and aliases != label and aliases not in label and not any("\u3400" <= char <= "\u9fff" for char in label):
-                    label = f"{aliases} · {label}"
-                role = "领导国" if group and group.leader == code else "成员" if group else "无阵营"
-                if self.role_filter.get() not in {"全部身份", role}:
-                    continue
-                government = self.tr(self.ideologies.get(nation.government, nation.government)) or "—"
-                overlord = nation.overlord or (self.tr("待核验") if nation.subject else "—")
-                faction = group.name if group else "—"
-                if query not in f"{code} {nation.name} {aliases} {faction} {government} {overlord} {role}".casefold():
-                    continue
-                values = (code, label, faction, self.tr(role) + (" · " + self.tr("玩家") if nation.player else ""),
-                          government, overlord, self.tr("内战" if nation.civil_war else "是" if nation.war else "否"))
-                key = ROLE_ORDER[role] if self.sort_column == "role" else values[COLUMNS.index(self.sort_column)].casefold()
-                rows.append((key, code, values))
-            for _, code, values in sorted(rows, key=lambda row: (row[0], row[1]), reverse=self.sort_descending):
-                self.tree.insert("", "end", iid=code, values=values)
-            if self.tree.exists(old):
-                self.tree.selection_set(old)
-                self.tree.see(old)
+        selected = self.selected_country()
+        query = normalize("NFKC", self.search.get()).strip().casefold()
+        role = self.role_filter.get()
+        visible = [code for code in self.country_order
+                   if (role == "全部身份" or self.country_rows[code].role == role)
+                   and query in self.country_rows[code].search_text]
+        # Detached Treeview items still exist. Never allow a hidden row to remain a target.
+        if selected and selected not in visible:
+            self.tree.selection_remove(selected)
+            self.tree.focus("")
+        self.tree.set_children("", *visible)
+        if selected in visible:
+            self.tree.see(selected)
+        else:
+            self.tree.yview_moveto(0)
+        self.reset_search.state(["!disabled" if query or role != "全部身份" else "disabled"])
         self.describe()
 
     def update_headings(self):
         for column, label in zip(COLUMNS, HEADINGS):
             indicator = (" ↓" if self.sort_descending else " ↑") if self.sort_column == column else ""
-            self.tree.heading(column, text=self.tr(label) + indicator, anchor="w", command=lambda key=column: self.sort_by(key))
+            self.tree.heading(column, text=self.tr(label) + indicator)
 
     def sort_by(self, column):
         self.sort_descending = not self.sort_descending if column == self.sort_column else False
         self.sort_column = column
         self.update_headings()
-        self.render_rows()
+        self.sort_rows()
 
     def describe(self, _=None):
         if not self.snapshot:
-            self.selection_info.set("等待游戏数据")
+            self.selection_info.set(self.tr("等待游戏数据"))
         else:
             faction = self.snapshot.factions.get(self.selected_faction())
             country = self.selected_country()
@@ -588,12 +690,15 @@ class FactionPanel:
             if country:
                 selected = self.snapshot.membership.get(country)
                 nation = self.snapshot.countries[country]
-                allegiance = f" · 宗主国 {nation.overlord or '待核验'}" if nation.subject else " · 主权独立"
-                lines.append(f"已选 {nation.name} ({country})" + (f" · {selected.name}" if selected else " · 无阵营") + allegiance)
+                allegiance = (self.tr("宗主国 {0}").format(nation.overlord or self.tr("待核验"))
+                              if nation.subject else self.tr("主权独立"))
+                lines.append(" · ".join((self.tr("已选 {0}").format(f"{nation.name} ({country})"),
+                                         selected.name if selected else self.tr("无阵营"), allegiance)))
             if faction:
-                lines.append(f"目标 {faction.name} · 领导国 {faction.leader} · {len(faction.members)} 国")
-                lines.append("AI 退出限制已启用" if faction.locked else "AI 退出限制关闭")
-            self.selection_info.set("    ".join(lines) if lines else "选择一个国家或目标阵营。")
+                target = self.tr("目标 {0} · 领导国 {1} · {2} 国").format(
+                    faction.name, faction.leader, len(faction.members))
+                lines.append(target + " · " + self.tr("AI 退出限制已启用" if faction.locked else "AI 退出限制关闭"))
+            self.selection_info.set("\n".join(lines) if lines else self.tr("选择一个国家或目标阵营。"))
         self.enable_actions()
 
     def enable_actions(self):
@@ -821,7 +926,7 @@ class FactionPanel:
             note.set("点数比例为 0%，游戏将执行白和平。" if score_percent.get().strip() == "0" else
                      "按游戏计算的和谈点数分配给胜方。100% 为全额，0% 为白和平。")
 
-        score_percent.trace_add("write", describe_share)
+        watch_input(dialog, score_percent, describe_share)
         describe_share()
         buttons = ttk.Frame(form)
         buttons.pack(anchor="e", pady=(12, 0))

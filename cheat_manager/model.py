@@ -1,12 +1,14 @@
 """Preset metadata, hotkeys, configuration and execution planning."""
 
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
+import time
+from unicodedata import normalize
 
 from .i18n import DEFAULT_LANGUAGE, LANGUAGES, translate
 
@@ -126,6 +128,11 @@ class Entry:
         return spec.name.split()[0].casefold() if spec else self.code
 
     @property
+    @lru_cache(maxsize=2048)
+    def identity(self):
+        return self.canonical, self.params.casefold()
+
+    @property
     def params(self):
         return self.command.split(maxsplit=1)[1] if " " in self.command else ""
 
@@ -203,24 +210,38 @@ def clean_profile_name(value):
     return value
 
 
+# Search synonyms never become executable aliases.
+SEARCH_TERMS = {
+    "tp": "瞬移 传送 军队瞬间移动",
+    "nocb": "解除外交限制 无限制外交 自由宣战",
+    "yesman": "同意外交 外交全同意",
+    "ic": "瞬间制造 秒建 快速建造",
+    "it": "秒训 快速训练",
+}
+
+
 @lru_cache(maxsize=2048)
 def _search_text(command, kind, language):
     spec = SPECS.get(command.split()[0].casefold())
-    labels = (spec.label, *spec.aliases) if spec else ("自定义",)
+    labels = (spec.label, spec.name, *spec.aliases) if spec else ("自定义",)
     fields = (command, kind, *labels)
     if language != DEFAULT_LANGUAGE:
         fields += tuple(translate(field, language) for field in fields)
-    return " ".join(fields).casefold()
+    if spec and spec.name in SEARCH_TERMS:
+        fields += (SEARCH_TERMS[spec.name],)
+    return normalize("NFKC", " ".join(fields)).casefold()
 
 
 def filtered_entries(entries, query, kind=None, checked_only=False, language=DEFAULT_LANGUAGE):
-    terms = query.casefold().split()
+    terms = normalize("NFKC", query).casefold().split()
     for index, item in enumerate(entries):
         if (kind and item.kind != kind) or (checked_only and not item.checked):
             continue
-        text = _search_text(item.command, item.kind, language) if terms else ""
-        if all(term in text for term in terms):
-            yield index, item
+        if terms:
+            text = _search_text(item.command, item.kind, language)
+            if terms[0] not in text or (len(terms) > 1 and not all(term in text for term in terms[1:])):
+                continue
+        yield index, item
 
 
 CONSOLE_KEYS = {"反引号 / ~": (0, 0xC0), "Shift+2": (4, 0x32), "Shift+3": (4, 0x33)}
@@ -266,25 +287,34 @@ def load_config(path):
 
 
 def atomic_json(path, data):
+    content = json.dumps(data, ensure_ascii=False, indent=2)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
-        temp = Path(output.name)
-        try:
-            json.dump(data, output, ensure_ascii=False, indent=2)
+    output = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temp = Path(output.name)
+    try:
+        with output:
+            output.write(content)
             output.flush()
             os.fsync(output.fileno())
-        except BaseException:
-            output.close()
-            temp.unlink(missing_ok=True)
-            raise
-    try:
+        # On Windows a reader may briefly hold the destination without delete sharing.
+        for delay in (0.008, 0.016, 0.032):
+            try:
+                os.replace(temp, path)
+                return
+            except PermissionError:
+                time.sleep(delay)
         os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
 
 
 def save_config(path, config):
-    atomic_json(path, {"schema": 1, **asdict(config)})
+    # Entry is immutable and only holds strings and booleans. Avoid recursively
+    # copying every inactive profile when one checkbox changes.
+    data = {"schema": 1, **vars(config)}
+    data["entries"] = [vars(item) for item in config.entries]
+    data["profiles"] = {key: [vars(item) for item in rows] for key, rows in config.profiles.items()}
+    atomic_json(path, data)
 
 
 def focus_keys(item):
@@ -316,7 +346,7 @@ def execution_plan(entries, action, managed):
 
     plan, seen = [], set()
     for item in sorted(selected, key=priority):
-        identity = (item.canonical, item.params.casefold())
+        identity = item.identity
         if identity in seen:
             continue
         seen.add(identity)

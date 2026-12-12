@@ -110,6 +110,12 @@ SWITCH_LAYOUTS = {
 TOOLTIP_LAYOUTS = {STEAM_26921304: (0x33F1190, 0x80)}
 
 
+def supports_switch(digest, name):
+    if name == "tdebug":
+        return digest in TOOLTIP_LAYOUTS
+    return name in SWITCH_LAYOUTS.get(digest, {})
+
+
 class NativeSwitches:
     def __init__(self, game):
         self.game = game
@@ -140,7 +146,7 @@ class NativeSwitches:
         if self.digest not in SWITCH_LAYOUTS:
             self.reason = "此游戏构建尚未适配开关识别。"
             return None
-        if offset is None and not tooltip:
+        if not supports_switch(self.digest, name):
             self.reason = "此游戏构建尚未适配这条指令的开关识别。"
             return None
         handle = open_process(0x0410, False, self.game.pid)  # PROCESS_QUERY_INFORMATION | PROCESS_VM_READ

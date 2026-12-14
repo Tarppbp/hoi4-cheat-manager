@@ -10,6 +10,28 @@ DEFAULT_LANGUAGE = "zh-CN"
 # A tab is reserved as the separator, so UI titles may contain vertical bars.
 _MESSAGES = r"""
 语言	Language
+补充已解锁的常规飞机。	Replenish unlocked conventional aircraft.
+查看新舰设计与生产队列。	Review new ship designs and production queues.
+按库存缺口补充已解锁的陆军装备。	Fill stockpile gaps with unlocked ground equipment.
+军备升级预览	Preview equipment upgrades
+本次补充 {0} 单位燃油	Refill amount · {0} fuel
+仅预览可见勾选项	Preview visible only
+请先刷新游戏数据，读取本局国家和阵营。	Refresh to load the current countries and factions.
+没有匹配的国家，请重置筛选。	No countries match. Reset the filters.
+更名对象 {0} · 领导国 {1}	Renaming {0} · Leader {1}
+选择目标阵营	Select a faction
+成员管理	Members
+改名	Rename
+撤销上次勾选更改	Undo last checkbox change
+选中一行查看指令详情，也可以单独执行。选中不会修改勾选状态。	Select a row to see its details or run it separately. Selecting a row keeps your checkboxes unchanged.
+勾选状态	Selection
+方案概览	Preset overview
+取消筛选结果的勾选	Uncheck visible commands
+勾选筛选结果	Check visible commands
+搜索	Search
+重置	Reset
+更多	More
+管理方案	Manage
 {0} 国 · {1} 阵营 · {2}	{0} countries · {1} factions · {2}
 投降	Surrender
 退出	Leave

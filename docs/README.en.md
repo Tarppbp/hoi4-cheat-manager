@@ -1,12 +1,20 @@
 # HOI4 Cheat Manager · Quick start
 
-[Download Windows x64 · v1.0.4](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.4/HOI4-Cheat-Manager-v1.0.4-Windows-x64.zip) · [Release notes](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.4) · [简体中文](../README.md)
+[Download Windows x64 · v1.0.5](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.5/HOI4-Cheat-Manager-v1.0.5-Windows-x64.zip) · [Release notes](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.5) · [简体中文](../README.md)
 
-Microsoft Defender scanned the v1.0.4 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. The executable is unsigned. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.4/HOI4-Cheat-Manager-v1.0.4-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.4/SHA256SUMS.txt)
+Microsoft Defender scanned the v1.0.5 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. The executable is unsigned. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.5/HOI4-Cheat-Manager-v1.0.5-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.5/SHA256SUMS.txt)
 
 **Upgrading from an older release?** Close the old app and extract the full ZIP into a fresh folder. Your existing profiles and shortcut carry over.
 
 ![English desktop interface](main-window-en.png)
+
+## What's new in v1.0.5
+
+- Click the command text to inspect it. Click the checkbox to include it in a batch. **More → Undo last checkbox change** restores the previous selection. It cannot undo commands already sent.
+- If a filter hides checked items, choose **Preview visible only** and review the shorter list before confirming. Your profile stays unchanged.
+- Faction actions start with no default target. Renaming uses the selected country's faction. Check the faction and leader in the dialog.
+- Light and dark layouts support 100%, 125% and 150% text. Invalid fuel quantities now show a message next to the field.
+
 
 1. Extract the full ZIP. Run `HOI4 Cheat Manager.exe` from the extracted folder and keep `_internal` beside it.
 2. Open and pause a local, single-player non-Ironman game. Press **F6** in-game to open the manager. Use the language selector at the top right to switch between English and 简体中文. The choice is saved. Game and mod names keep the language supplied by the game.
@@ -41,7 +49,7 @@ Use **Territory** to search for a state or land province by place name or ID, ch
 
 ## Verification
 
-The v1.0.4 public source passed 74 unit tests. Desktop checks covered command scope, filtering and faction sorting in both languages. The extracted Windows build started and closed in both languages without changing the test profiles. This release did not repeat in-game tests. The following results come from earlier releases.
+The v1.0.5 public source passed 78 tests. Desktop checks covered command scope, filtering and faction sorting in both languages. The extracted Windows build started and closed in both languages without changing the test profiles. This release did not repeat in-game tests. The following results come from earlier releases.
 
 On HOI4 **1.20.2.0 (Steam build 27269202)**, the manager reads the current state of `yesman`, `nocb`, `tp`, `ic` and `it`. In a paused Road to 56 session, all five started off. Two consecutive clicks on **Run selected** enabled each toggle once on the first run and sent zero toggle commands on the second. Unrecognized builds, unsupported individual switches and read failures have separate result details.
 

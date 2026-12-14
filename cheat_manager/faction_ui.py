@@ -87,9 +87,11 @@ class FactionPanel:
         search = ttk.Frame(frame)
         search.grid(row=3, column=0, sticky="ew", pady=(4, 0))
         ttk.Label(search, text=self.tr("搜索国家或阵营"), style="Toolbar.TLabel").pack(side="left", padx=(0, 8))
-        field = ttk.Entry(search, textvariable=self.search, width=9, style="Toolbar.TEntry")
+        self.search_field = field = ttk.Entry(search, textvariable=self.search, width=9, style="Toolbar.TEntry")
         field.pack(side="left", fill="x", expand=True)
         field.bind("<Escape>", lambda _: self.clear_country_filters())
+        field.bind("<Down>", self.focus_first_match)
+        window.bind("<Control-f>", self.focus_search)
         self.reset_search = ttk.Button(search, text=self.tr("清除筛选"), command=self.clear_country_filters,
                                        width=0, style="Toolbar.TButton")
         self.reset_search.pack(side="left", padx=(5, 14))
@@ -108,14 +110,14 @@ class FactionPanel:
         role_box.set(self.tr(self.role_filter.get()))
         role_box.pack(side="left")
         role_box.bind("<<ComboboxSelected>>", lambda _: self.choose_role(roles[role_box.get()]))
-        self.btn["country"] = ttk.Button(filters, text=self.tr("编辑国家"), width=0, style="Accent.TButton", command=self.edit_country)
+        self.btn["country"] = ttk.Button(filters, text=self.tr("编辑国家"), width=0, style="Toolbar.Tint.TButton", command=self.edit_country)
         self.btn["country"].pack(side="right")
         self.btn["civil_war"] = ttk.Button(filters, text=self.tr("发起内战"), width=0, style="Toolbar.TButton", command=self.civil_war_dialog)
         self.btn["civil_war"].pack(side="right", padx=(0, 8))
         self.btn["surrender"] = ttk.Button(filters, text=self.tr("定向投降"), width=0, style="Toolbar.TButton", command=self.open_surrender)
         self.btn["surrender"].pack(side="right", padx=(0, 8))
 
-        table = ttk.Frame(frame)
+        table = ttk.Frame(frame, style="Panel.TFrame", padding=5)
         table.grid(row=5, column=0, sticky="nsew", pady=(5, 1))
         self.tree = ttk.Treeview(table, columns=COLUMNS, show="headings",
                                  selectmode="browse", height=9, style="Preset.Treeview")
@@ -140,6 +142,7 @@ class FactionPanel:
         self.tree.configure(yscrollcommand=scroll.set, xscrollcommand=scroll_columns)
         scroll.pack(side="right", fill="y")
         self.tree.pack(fill="both", expand=True)
+        self.empty_table = ttk.Label(table, style="CardMuted.TLabel", justify="center")
         self.tree.bind("<<TreeviewSelect>>", self.describe)
         watch_input(window, self.search, lambda *_: self.render_rows())
         selection_card = ttk.Frame(frame, style="Panel.TFrame", padding=(10, 5))
@@ -161,15 +164,19 @@ class FactionPanel:
         tabs.add(self.tool_pages["target"], text=self.tr("指定目标指令"))
         self.build_territory(self.tool_pages["territory"])
         self.build_target_commands(self.tool_pages["target"])
-        actions = {"create": "新建", "rename": "更名所选阵营", "lead": "指定领导国", "add": "添加成员",
-                   "remove": "移除成员", "join": "玩家加入", "leave": "玩家退出", "transfer": "转移成员",
-                   "dissolve": "解散", "lock": "AI 退出规则"}
-        for index, (key, label) in enumerate(actions.items()):
+        actions = {"create": "新建", "rename": "更名所选阵营", "lead": "指定领导国"}
+        for key, label in actions.items():
             self.btn[key] = ttk.Button(toolbar, text=self.tr(label), width=0, style="Toolbar.TButton",
                                        command=lambda kind=key: self.action(kind))
-            self.btn[key].grid(row=index // 5, column=index % 5, padx=3, pady=2, sticky="ew")
-        for column in range(5):
-            toolbar.columnconfigure(column, weight=1)
+            self.btn[key].pack(side="left", padx=(0, 6))
+        self.menu_actions = {}
+        for label, items in (("成员管理", (("add", "添加成员"), ("remove", "移除成员"), ("transfer", "转移成员"))),
+                             ("玩家", (("join", "玩家加入"), ("leave", "玩家退出"))),
+                             ("更多", (("lock", "AI 退出规则"), ("dissolve", "解散阵营")))):
+            menu = app.menu_button(toolbar, label, side="left")
+            for index, (key, caption) in enumerate(items):
+                menu.add_command(label=self.tr(caption), command=lambda kind=key: self.action(kind))
+                self.menu_actions[key] = (menu, index)
 
         preferences = ttk.Frame(rules)
         preferences.pack(fill="x", pady=(4, 5))
@@ -198,8 +205,7 @@ class FactionPanel:
                 heading.pack(side="left")
                 data_line.grid()
             brief = event.width < app.px(760)
-            labels = {"add": "增员", "remove": "移出", "join": "加入", "leave": "退出",
-                      "lead": "领导国", "rename": "更名", "surrender": "投降", "civil_war": "内战"}
+            labels = {"lead": "领导国", "rename": "改名", "surrender": "投降", "civil_war": "内战"}
             for key, label in labels.items():
                 full = actions.get(key, "定向投降" if key == "surrender" else "发起内战")
                 value = self.tr(label if brief else full)
@@ -224,7 +230,7 @@ class FactionPanel:
         tabs.bind("<<NotebookTabChanged>>", layout_tabs)
         for page in (toolbar, rules, *self.tool_pages.values()):
             page.bind("<Configure>", layout_tabs, add="+")
-        self.enable_actions()
+        self.render_rows()
 
     def load_settings(self):
         try:
@@ -303,6 +309,22 @@ class FactionPanel:
         if not visible:
             self.window.withdraw()
 
+    def focus_search(self, _):
+        if self.search_field.winfo_ismapped() and not self.window.grab_current():
+            self.search_field.focus_set()
+            self.search_field.select_range(0, "end")
+            return "break"
+
+    def focus_first_match(self, _):
+        matches = self.tree.get_children()
+        if matches:
+            code = matches[0]
+            self.tree.focus_set()
+            self.tree.selection_set(code)
+            self.tree.focus(code)
+            self.tree.see(code)
+        return "break"
+
     def clear_country_filters(self):
         self.role_filter.set("全部身份")
         self.role_box.set(self.tr("全部身份"))
@@ -348,8 +370,10 @@ class FactionPanel:
         else:
             self.compact_data.set(self.tr("阵营管理器"))
         keys = tuple(self.group_labels)
-        self.faction_field["values"] = keys
-        self.picker.set(next((label for label, code in self.group_labels.items() if code == previous), keys[0] if keys else ""))
+        placeholder = self.tr("选择目标阵营")
+        self.faction_field["values"] = (placeholder, *keys)
+        self.faction_field.state(["!disabled" if keys else "disabled"])
+        self.picker.set(next((label for label, code in self.group_labels.items() if code == previous), placeholder))
         labels = tuple(sorted(self.country_label(nation) for nation in self.snapshot.countries.values())) if self.snapshot else ()
         for picker in (self.target_country, self.target_opponent):
             picker.configure(values=labels)
@@ -601,7 +625,7 @@ class FactionPanel:
                 details.append(script_id)
             if code == "debug_force_capitulate":
                 details.append(self.tr("游戏在下一次每日结算时处理。"))
-            if messagebox.askokcancel(self.tr("确认运行中修改"), "\n".join(details), parent=self.window):
+            if messagebox.askokcancel(self.tr("确认运行中修改"), "\n".join(details), default=messagebox.CANCEL, parent=self.window):
                 self.app.queue_faction(self, request)
 
         mode.bind("<<ComboboxSelected>>", show_fields)
@@ -662,6 +686,12 @@ class FactionPanel:
             self.tree.selection_remove(selected)
             self.tree.focus("")
         self.tree.set_children("", *visible)
+        if visible:
+            self.empty_table.place_forget()
+        else:
+            hint = "没有匹配的国家，请重置筛选。" if self.snapshot else "请先刷新游戏数据，读取本局国家和阵营。"
+            self.empty_table.configure(text=self.tr(hint))
+            self.empty_table.place(relx=.5, rely=.62, anchor="center")
         if selected in visible:
             self.tree.see(selected)
         else:
@@ -703,7 +733,7 @@ class FactionPanel:
 
     def enable_actions(self):
         country, faction = self.selected_country(), self.selected_faction()
-        for key, button in self.btn.items():
+        for key in (*self.btn, *self.menu_actions):
             enabled = bool(self.snapshot and (key != "lock" or self.snapshot.bridge))
             if key in {"country", "create", "lead", "add", "remove", "transfer"}:
                 enabled = enabled and bool(country)
@@ -718,7 +748,11 @@ class FactionPanel:
                 enabled = enabled and country in self.snapshot.countries and self.snapshot.countries[country].war
             if key == "leave":
                 enabled = enabled and self.snapshot.player in self.snapshot.membership
-            button.state(["!disabled" if enabled else "disabled"])
+            if key in self.menu_actions:
+                menu, position = self.menu_actions[key]
+                menu.entryconfigure(position, state="normal" if enabled else "disabled")
+            else:
+                self.btn[key].state(["!disabled" if enabled else "disabled"])
 
     def edit_country(self):
         code = self.selected_country()
@@ -776,7 +810,7 @@ class FactionPanel:
                 steps.append(f"自治点数 {edit.autonomy_delta:+d}，接近边界时请核对游戏结果")
             if edit.display_name:
                 steps.append(f"国名 → {edit.display_name}")
-            if messagebox.askokcancel(self.tr("确认修改国家"), self.tr(f"{nation.name} ({code})\n" + "\n".join(steps)), parent=dialog):
+            if messagebox.askokcancel(self.tr("确认修改国家"), self.tr(f"{nation.name} ({code})\n" + "\n".join(steps)), default=messagebox.CANCEL, parent=dialog):
                 dialog.destroy()
                 self.app.queue_faction(self, edit)
 
@@ -824,7 +858,7 @@ class FactionPanel:
                 messagebox.showerror(self.tr("发起内战"), self.tr(str(error)), parent=dialog)
                 return
             preview = self.tr(f"将在 {target} 发起内战。\n叛军意识形态：{picker.get()}\n叛军规模：{request.size}%")
-            if messagebox.askokcancel(self.tr("确认发起内战"), preview, parent=dialog):
+            if messagebox.askokcancel(self.tr("确认发起内战"), preview, default=messagebox.CANCEL, parent=dialog):
                 dialog.destroy()
                 self.app.queue_faction(self, request)
 
@@ -947,7 +981,7 @@ class FactionPanel:
                          "游戏将尝试开启有限和平会议，可能纳入双方的附属国。")
             if loser.player:
                 lines.append("投降国是当前玩家国。此次操作可能结束当前战役。")
-            if messagebox.askokcancel(self.tr("确认定向投降"), self.tr("\n".join(lines)), parent=dialog):
+            if messagebox.askokcancel(self.tr("确认定向投降"), self.tr("\n".join(lines)), default=messagebox.CANCEL, parent=dialog):
                 dialog.destroy()
                 self.app.queue_faction(self, request)
 
@@ -976,8 +1010,10 @@ class FactionPanel:
                 setting = not target.locked
         if kind in {"create", "rename"}:
             initial = self.snapshot.factions[leader].name if kind == "rename" and leader else ""
-            title = simpledialog.askstring(self.tr(LABELS[kind]), self.tr("输入阵营名称（中文、日文或英文）"),
-                                          initialvalue=initial, parent=self.window)
+            prompt = self.tr("输入阵营名称（中文、日文或英文）")
+            if kind == "rename":
+                prompt = self.tr("更名对象 {0} · 领导国 {1}").format(initial, leader) + "\n" + prompt
+            title = simpledialog.askstring(self.tr(LABELS[kind]), prompt, initialvalue=initial, parent=self.window)
             if title is None:
                 return
         self.submit(Operation(kind, country, leader, title, enabled=setting))
@@ -992,7 +1028,7 @@ class FactionPanel:
         extra = "\n将" + ("启用" if operation.enabled else "关闭") + "所选阵营的 AI 退出限制。" if operation.kind == "lock" else ""
         details = "\n".join(filter(None, (preview.description, identity + extra)))
         if messagebox.askokcancel(self.tr("确认运行中修改"), self.tr(details),
-                                 parent=self.window):
+                                  default=messagebox.CANCEL, parent=self.window):
             self.app.queue_faction(self, (operation, self.options, preview))
 
     def save_preset(self):
@@ -1004,7 +1040,7 @@ class FactionPanel:
             return
         label = label.strip()
         if label in self.presets and not messagebox.askyesno(self.tr("替换阵营预设"), self.tr(f"用当前阵营配置替换「{label}」？"),
-                                                             parent=self.window):
+                                                             default=messagebox.NO, parent=self.window):
             return
         updated = dict(self.presets)
         updated[label] = {"title": target.name, "leader": target.leader,

@@ -18,8 +18,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Failed to install build dependencies.' }
 Push-Location -LiteralPath $root
 try {
     $asset = '{0}:cheat_manager' -f (Join-Path $PSScriptRoot 'ocr.ps1')
+    $icons = Join-Path $PSScriptRoot 'assets'
+    $iconData = '{0}:cheat_manager/assets' -f (Join-Path $icons '*.ico')
     $options = @('--noconfirm', '--onedir', '--windowed', '--noupx', '--name', $name, '--paths', $root,
         '--distpath', $delivery, '--workpath', (Join-Path $scratch 'work'), '--specpath', $scratch,
+        '--icon', (Join-Path $icons 'Default.ico'), '--add-data', $iconData,
         '--add-data', $asset, (Join-Path $PSScriptRoot '__main__.py'))
     & $python -m PyInstaller @options
     if ($LASTEXITCODE -ne 0) { throw 'The Windows application build failed.' }
@@ -44,6 +47,7 @@ if ($CreateDesktopShortcut) {
     }
     $shortcut.TargetPath = $app
     $shortcut.WorkingDirectory = Split-Path -Parent $app
+    $shortcut.IconLocation = "$app,0"
     $shortcut.Description = 'HOI4 World Builder cheat manager'
     $shortcut.Save()
     Get-Item -LiteralPath $path | Select-Object FullName

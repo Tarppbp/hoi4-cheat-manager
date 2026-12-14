@@ -1,10 +1,15 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
+  <img src="docs/logo-default.png" alt="HOI4 Cheat Manager" width="76" height="76">
+</picture>
+
 # HOI4 Cheat Manager · 钢铁雄心 IV 作弊管理器
 
 面向 Windows 版《钢铁雄心 IV》的中文桌面工具。进入本地非铁人单人地图后按 **F6** 调出大字面板，点按钮执行预设作弊、补充燃油、按中文名补指定装备、管理阵营，或分别预览三军军备升级。程序通过原生游戏控制台执行操作，控制台图像由 Windows OCR 在本机处理。运行时无需 Codex、AI API 或另装 Python。
 
-[下载 Windows x64 · v1.0.5](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.5/HOI4-Cheat-Manager-v1.0.5-Windows-x64.zip) · [发行说明](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.5) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
+[下载 Windows x64 · v1.1.0](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.1.0/HOI4-Cheat-Manager-v1.1.0-Windows-x64.zip) · [发行说明](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.1.0) · [报告问题](https://github.com/Tarppbp/hoi4-cheat-manager/issues)
 
-Microsoft Defender 已扫描 v1.0.5 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。EXE 未做代码签名。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.5/HOI4-Cheat-Manager-v1.0.5-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.5/SHA256SUMS.txt)
+Microsoft Defender 已扫描 v1.1.0 的 Windows x64 ZIP 及完整解压目录，本次未发现威胁。EXE 未做代码签名。[下载扫描报告](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.1.0/HOI4-Cheat-Manager-v1.1.0-Defender-scan.txt) · [SHA-256 校验值](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.1.0/SHA256SUMS.txt)
 
 [English guide](docs/README.en.md)
 
@@ -12,13 +17,12 @@ Microsoft Defender 已扫描 v1.0.5 的 Windows x64 ZIP 及完整解压目录，
 
 [查看英文界面](docs/main-window-en.png)
 
-## v1.0.5 界面与操作更新
+## v1.1 新版界面
 
-- 点指令文字查看详情，点首列勾选。误勾时可选「更多 → 撤销上次勾选更改」，已发送到游戏的指令无法撤销。
-- 筛选隐藏了部分勾选项时，点「仅预览可见勾选项」，核对缩短后的清单再确认。原方案保持不变。
-- 阵营管理不再自动选中第一个目标。更名跟随所选国家的实际阵营，弹窗显示阵营名和领导国。
-- 深浅色界面适配三档字号，燃油数量输入错误时就地提示。[查看深色界面的单条执行入口](docs/main-dark.png)
-
+- **切换页面**　宽窗口左侧可切换作弊列表、补给与军备、推荐指令和阵营管理。窄窗口保留顶部标签，字号、主题和快捷键可在「设置」中调整。[深色界面](docs/main-dark.png)
+- **缩小执行范围**　搜索效果或指令，点 × 只清除搜索词，保留类型筛选。批量预览里点「仅预览可见勾选项」可缩小范围，点「返回全部预览」可恢复。预览不会修改方案。
+- **撤销误勾**　点底部撤销按钮或「更多 → 撤销上次勾选更改」。它只恢复上一次勾选，不能撤销已发到游戏的指令。
+- **快速补给**　在[补给与军备](docs/supplies.png)点 10,000、100,000 或 500,000 即可填入数量。核对后再点「一键补燃油」。仍可自行输入数量。
 
 ## 只运行一条，还是执行整个方案？
 
@@ -30,7 +34,7 @@ Microsoft Defender 已扫描 v1.0.5 的 Windows x64 ZIP 及完整解压目录，
 
 ## 第一次使用
 
-升级时先退出旧版，再把新版解压到新目录。原有方案和快捷键会自动载入。
+升级时先退出旧版，再把新版解压到新目录。原有方案和游戏内快捷键会自动载入。若使用桌面快捷方式，请让它指向新版程序。
 
 1. 从 GitHub Releases 下载 `HOI4-Cheat-Manager-*-Windows-x64.zip`，完整解压，双击 `HOI4 Cheat Manager.exe`。保留同目录的 `_internal` 文件夹。若 Windows 提示缺少 `VCRUNTIME140.dll`，安装 [Microsoft Visual C++ x64 运行库](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)。
 2. 通过 Steam 启动游戏，进入本地非铁人单人地图，暂停并关闭游戏控制台。窗口或无边框模式更便于调出桌面面板。
@@ -38,17 +42,17 @@ Microsoft Defender 已扫描 v1.0.5 的 Windows x64 ZIP 及完整解压目录，
 4. 执行后按 F6，主界面底部显示确认项和需查看的项目数。点「查看结果」查看报错、跳过、待核验和未执行的具体原因。取消勾选「仅显示需查看」可查看全部指令。
    结果列表优先显示报错、未执行、待核验、无变化和跳过的条目。指挥点数、政治点数会在可读取时显示执行前后数值。
 5. 在主界面或阵营界面右上角选择「简体中文」或「English」。选择会自动保存。游戏返回的国家及装备名称沿用游戏和模组本身的语言。
-6. 右上角可以调整 **100% / 125% / 150%** 字号，切换深色或浅色主题。若控制台无法打开，检查「快捷键设置」里的控制台按键是否与键盘布局匹配。
+6. 右上角可直接或通过「设置」菜单调整 **100% / 125% / 150%** 字号，切换深色或浅色主题。若控制台无法打开，检查「快捷键设置」里的控制台按键是否与键盘布局匹配。
 
-还没开游戏时，也能点「执行已选作弊」查看只读计划。进入本地单人地图并重新打开主界面后，即可确认执行。「执行记录」会在独立窗口打开，可调整大小。
+还没开游戏时，也能点「预览已选」查看只读计划。进入本地单人地图并重新打开主界面后，即可确认执行。「执行记录」会在独立窗口打开，可调整大小。
 
 ## 一键作弊和自定义方案
 
-在窗口或无边框模式下，右下角浮窗会显示连接阶段、正在处理的指令和处理进度。普通结果在游戏前台显示 8 秒，需查看的结果显示 15 秒。切到其他窗口会暂停计时，结果最多保留 60 秒。浮窗可穿透鼠标，执行期间按 **F6** 不会重新打开主面板。[查看进度示例](docs/execution-progress.png)
+在窗口或无边框模式下，右下角浮窗会显示连接阶段、正在处理的指令和处理进度。普通结果在游戏前台显示 8 秒，需查看的结果显示 15 秒。切到其他窗口会暂停计时，结果最多保留 60 秒。浮窗可穿透鼠标，执行期间按 **F6** 不会重新打开主面板。[查看模拟进度示例](docs/execution-progress.png)
 
 每条命令可单独勾选、搜索、编辑参数、添加或删除。点击「管理方案」里的「另存为…」可复制一套方案，分别保存各套命令和勾选状态。配置会写入 `%LOCALAPPDATA%\HOI4CheatManager`，重启后恢复。
 
-F6 是唯一的管理器快捷键，可在「快捷键设置」中更改，仅在游戏前台响应。以下操作都在主界面顶部。
+F6 是唯一的管理器快捷键，可在「快捷键设置」中更改，仅在游戏前台响应。前四项位于作弊列表顶部，阵营管理在侧栏或窄窗口顶部。
 
 | 按钮 | 动作 |
 | --- | --- |
@@ -141,7 +145,7 @@ F6 是唯一的管理器快捷键，可在「快捷键设置」中更改，仅�
 
 ## 已验证范围
 
-- **v1.0.5** 的公开源码通过 78 项自动化测试。中英文界面验证了单条与整套方案的执行范围、筛选和阵营排序。解压后的 Windows 程序通过中英文启动、退出和配置保持检查。此次未在游戏中重新执行指令。下列实机结论来自此前版本。
+- **v1.1.0** 的公开源码通过 83 项自动化测试。另检查了 216 种布局、108 种模拟进度浮窗状态和 168 次模拟阵营排序。解压后的 Windows 程序通过中英文启动、退出和配置保持检查。此次未在游戏中重新执行指令。下列实机结论来自此前版本。
 
 - Windows 游戏 **1.20.2.0 / Steam 构建 27269202** 已实测 `yesman`、`nocb`、`tp`、`ic`、`it`。在暂停的《56 之路》中文版地图连续点击两次「执行已选作弊」，五项初始均关闭。第一轮逐项开启，每条仅发送一次。第二轮五项均回读为开启，重复发送次数为零。
 - 这五个开关均支持状态回读。识别不到游戏构建、该指令尚未适配、或 Windows 无法读取状态时，结果详情会显示游戏版本、具体原因及「本次未发送指令」。

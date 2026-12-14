@@ -10,9 +10,29 @@ DEFAULT_LANGUAGE = "zh-CN"
 # A tab is reserved as the separator, so UI titles may contain vertical bars.
 _MESSAGES = r"""
 语言	Language
+请输入有效的按键组合，例如 Ctrl+Shift+F6。	Enter a valid shortcut, such as Ctrl+Shift+F6.
+还原 F6	Reset to F6
+显示详情	Show details
+设置	Settings
+按型号补充	Equipment
+搜索中文名或型号，选中后填数量。	Search by name or model, select equipment and enter a quantity.
+预览所选	Review selection
+预览已选 · {0}	Preview · {0}
+预览全部勾选 · {0}	Preview all · {0}
+仅预览此条	Preview this
+仅含当前可见的勾选项	Visible checked commands only
+返回全部预览	Preview all
+推荐	Discover
+军备与补给	Supplies
+重置筛选	Reset filters
+选择一行查看详情，或单独执行这条指令。	Select a row to inspect or run just that command.
+作弊管理器	Cheat Manager
+搜索效果或指令	Search by effect or command
+国家、阵营或 TAG	Country, faction or tag
+撤销勾选	Undo checks
 补充已解锁的常规飞机。	Replenish unlocked conventional aircraft.
 查看新舰设计与生产队列。	Review new ship designs and production queues.
-按库存缺口补充已解锁的陆军装备。	Fill stockpile gaps with unlocked ground equipment.
+按缺口补充已解锁的陆军装备。	Fill stockpile gaps with unlocked ground equipment.
 军备升级预览	Preview equipment upgrades
 本次补充 {0} 单位燃油	Refill amount · {0} fuel
 仅预览可见勾选项	Preview visible only
@@ -206,8 +226,8 @@ HOI4 Cheat Manager | 作弊管理器	HOI4 Cheat Manager
 指令详情	Command details
 详情	Details
 阵营管理	Factions
-未连接游戏	No game window
-已找到游戏窗口	Game window found
+未连接游戏	Offline
+已找到游戏窗口	Game found
 等待游戏回到前台 · {0}	Waiting for game · {0}
 已收到核验结果 · {0}	Game results verified · {0}
 执行已结束 · {0}	Run ended · {0}

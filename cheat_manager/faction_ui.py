@@ -9,6 +9,7 @@ from tkinter import messagebox, simpledialog, ttk
 from .civil_war import CivilWar, checked_civil_war, parse_size
 from .country_editing import CountryEdit, autonomy_delta, checked_edit
 from .factions import LABELS, Operation, Options, name, plan
+from .navigation import SearchBox
 from .model import DATA, atomic_json
 from .surrender import DEFAULT_SCORE_PERCENT, Surrender, SurrenderQuery, checked_surrender, parse_score_percent
 from .target_tools import MAP_ACTIONS, TARGET_ACTIONS, MapChange, MapQuery, TargetCommand, checked_target, map_id
@@ -86,11 +87,10 @@ class FactionPanel:
 
         search = ttk.Frame(frame)
         search.grid(row=3, column=0, sticky="ew", pady=(4, 0))
-        ttk.Label(search, text=self.tr("搜索国家或阵营"), style="Toolbar.TLabel").pack(side="left", padx=(0, 8))
-        self.search_field = field = ttk.Entry(search, textvariable=self.search, width=9, style="Toolbar.TEntry")
-        field.pack(side="left", fill="x", expand=True)
-        field.bind("<Escape>", lambda _: self.clear_country_filters())
-        field.bind("<Down>", self.focus_first_match)
+        self.search_box = SearchBox(search, app, self.search, "国家、阵营或 TAG",
+                                    self.clear_country_filters, self.focus_first_match)
+        self.search_box.pack(side="left", fill="x", expand=True)
+        self.search_field = self.search_box.entry
         window.bind("<Control-f>", self.focus_search)
         self.reset_search = ttk.Button(search, text=self.tr("清除筛选"), command=self.clear_country_filters,
                                        width=0, style="Toolbar.TButton")

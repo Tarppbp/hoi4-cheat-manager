@@ -1,20 +1,26 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo-dark.png">
+  <img src="logo-default.png" alt="HOI4 Cheat Manager" width="76" height="76">
+</picture>
+
 # HOI4 Cheat Manager · Quick start
 
-[Download Windows x64 · v1.0.5](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.5/HOI4-Cheat-Manager-v1.0.5-Windows-x64.zip) · [Release notes](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.0.5) · [简体中文](../README.md)
+[Download Windows x64 · v1.1.0](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.1.0/HOI4-Cheat-Manager-v1.1.0-Windows-x64.zip) · [Release notes](https://github.com/Tarppbp/hoi4-cheat-manager/releases/tag/v1.1.0) · [简体中文](../README.md)
 
-Microsoft Defender scanned the v1.0.5 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. The executable is unsigned. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.5/HOI4-Cheat-Manager-v1.0.5-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.0.5/SHA256SUMS.txt)
+Microsoft Defender scanned the v1.1.0 Windows x64 ZIP and its extracted contents. No threats were detected in that scan. The executable is unsigned. [Download scan report](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.1.0/HOI4-Cheat-Manager-v1.1.0-Defender-scan.txt) · [SHA-256 checksum](https://github.com/Tarppbp/hoi4-cheat-manager/releases/download/v1.1.0/SHA256SUMS.txt)
 
-**Upgrading from an older release?** Close the old app and extract the full ZIP into a fresh folder. Your existing profiles and shortcut carry over.
+**Upgrading from an older release?** Close the old app and extract the full ZIP into a fresh folder. Your saved presets and in-game hotkey carry over. If you use a desktop shortcut, point it to the new executable.
 
 ![English desktop interface](main-window-en.png)
 
-## What's new in v1.0.5
+## What's new in v1.1
 
-- Click the command text to inspect it. Click the checkbox to include it in a batch. **More → Undo last checkbox change** restores the previous selection. It cannot undo commands already sent.
-- If a filter hides checked items, choose **Preview visible only** and review the shorter list before confirming. Your profile stays unchanged.
-- Faction actions start with no default target. Renaming uses the selected country's faction. Check the faction and leader in the dialog.
-- Light and dark layouts support 100%, 125% and 150% text. Invalid fuel quantities now show a message next to the field.
+- **Adaptive navigation.** Switch between Cheats, Supplies, Discover and Factions in the sidebar. Smaller windows use tabs and a Settings menu. Text size, theme and language are saved.
+- **Check the scope.** Type a name or command to filter instantly. Use the × button to clear only the search text. Choose **Preview visible only** to review a smaller batch or **Preview all** to go back. Neither changes your preset.
+- **Undo a checkbox change.** Use the footer arrow or **More → Undo last checkbox change**. This restores the last checkbox edit. It cannot reverse in-game actions.
+- **Quick fuel amounts.** Choose 10,000, 100,000 or 500,000 to fill the field. Review the amount before pressing **Refill fuel**. You can still enter any supported quantity.
 
+## Getting started
 
 1. Extract the full ZIP. Run `HOI4 Cheat Manager.exe` from the extracted folder and keep `_internal` beside it.
 2. Open and pause a local, single-player non-Ironman game. Press **F6** in-game to open the manager. Use the language selector at the top right to switch between English and 简体中文. The choice is saved. Game and mod names keep the language supplied by the game.
@@ -23,7 +29,7 @@ Microsoft Defender scanned the v1.0.5 Windows x64 ZIP and its extracted contents
    The results list puts items that need review first. Command power and political power show before and after values when the game returns both readings.
 5. **F6** is the only manager shortcut and can be customized in **Shortcut settings**. Use the main panel's buttons to run selections, turn off confirmed toggles, refill supplies, give leader XP or open **Factions**.
 
-You can open a read-only plan from **Run selected** before launching the game. Connect to a local non-Ironman game to enable execution. The **Activity log** opens in a separate resizable window.
+You can open a read-only plan from **Preview** before launching the game. Connect to a local non-Ironman game to enable execution. The **Activity log** opens in a separate resizable window.
 
 ## Run a single command or the full preset
 
@@ -35,11 +41,11 @@ Inside the search box, press ↓ for the first result or Esc to reset filters. I
 
 ## Supplies and equipment
 
-Open **Supplies & equipment** to refill fuel, select a specific equipment model, or preview the separate army, navy and air force actions. Search by model ID or Chinese in-game name. **View results** shows the stockpile before and after a verified refill. If the first read fails, the refill is skipped. A failed read after submission leaves the result unverified. The game determines which units receive supplies from the stockpile.
+Open **Supplies** in the sidebar or **Supplies & equipment** in the tabs to refill fuel, select a specific equipment model, or preview the separate army, navy and air force actions. Search by model ID or Chinese in-game name. **View results** shows the stockpile before and after a verified refill. If the first read fails, the refill is skipped. A failed read after submission leaves the result unverified. The game determines which units receive supplies from the stockpile.
 
 ## Countries and factions
 
-Open **Factions** from the main panel, then click **Refresh**. Click a column header to sort. The role filter shows leaders, members or unaffiliated countries, and the Overlord column shows subject relationships.
+Open **Factions** in the sidebar or top toolbar, then click **Refresh**. Click a column header to sort. The role filter shows leaders, members or unaffiliated countries, and the Overlord column shows subject relationships.
 
 Renaming affects the faction of the selected country. The country and target faction appear on separate lines. Filtering the selected country out clears the selection and disables actions that need it.
 
@@ -49,7 +55,7 @@ Use **Territory** to search for a state or land province by place name or ID, ch
 
 ## Verification
 
-The v1.0.5 public source passed 78 tests. Desktop checks covered command scope, filtering and faction sorting in both languages. The extracted Windows build started and closed in both languages without changing the test profiles. This release did not repeat in-game tests. The following results come from earlier releases.
+The v1.1.0 public source passed 83 tests. We checked 216 layout combinations, 108 simulated overlay states and 168 sorting passes using sample countries. The extracted Windows build started and closed in both languages without changing the test profiles. This release did not repeat in-game tests. The following results come from earlier releases.
 
 On HOI4 **1.20.2.0 (Steam build 27269202)**, the manager reads the current state of `yesman`, `nocb`, `tp`, `ic` and `it`. In a paused Road to 56 session, all five started off. Two consecutive clicks on **Run selected** enabled each toggle once on the first run and sent zero toggle commands on the second. Unrecognized builds, unsupported individual switches and read failures have separate result details.
 

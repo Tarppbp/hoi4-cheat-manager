@@ -25,6 +25,7 @@ from .model import (ADJUST, CONSOLE_KEYS, DATA, DEDICATED_CODES, DEFAULT_PROFILE
                     RECOMMENDED_PRESETS, SPECS, SUPPLY_PRESETS, SWITCH,
                     TARGET, UI_SCALES, NATIVE_SWITCHES, defaults, entry, execution_plan, filtered_entries, load_config, save_config,
                     parse_hotkey, supply_quantity)
+from .navigation import SearchBox, Sidebar
 from .progress_ui import ExecutionOverlay
 from .runner import CommandResult, execution_rows, run
 from .supply import equipment_command, fuel_command, supply_catalog
@@ -148,10 +149,12 @@ class App:
         head = ttk.Frame(body)
         head.pack(fill="x")
         head.columnconfigure(1, weight=1)
-        brand = ttk.Frame(head)
-        brand.grid(row=0, column=0, columnspan=3, sticky="w")
+        self.brand = brand = ttk.Frame(head)
+        self.page_title = ttk.Label(head, font=self.face(25, "bold"))
+        brand.grid(row=0, column=0, sticky="w")
         ttk.Label(brand, image=self.icons["app"]).pack(side="left", padx=(0, self.px(8)))
-        ttk.Label(brand, text=self.tr("HOI4 作弊管理器"), font=self.face(25, "bold")).pack(side="left")
+        name = ttk.Label(brand, text=self.tr("HOI4 作弊管理器"), font=self.face(25, "bold"))
+        name.pack(side="left")
         ttk.Label(brand, text=f"v{__version__}", style="Version.TLabel").pack(side="left", padx=10)
         language = ttk.Frame(head)
         language.grid(row=0, column=3, sticky="e")
@@ -160,14 +163,20 @@ class App:
         self.connection_dot = ttk.Label(connection, text="●")
         self.connection_dot.pack(side="left", padx=(0, 6))
         self.connection.set("")
+        self.connection_label = None
         self.refresh_connection_label()
-        ttk.Label(connection, textvariable=self.connection, style="Status.TLabel").pack(side="left")
+        self.connection_label = ttk.Label(connection, style="Status.TLabel")
+        self.connection_label.pack(side="left")
+        connection.bind("<Configure>", lambda event: self.fit_connection(event.width))
+        self.fit_connection(0)
         options = ttk.Frame(head)
-        ttk.Button(options, text=self.tr("快捷键设置"), command=self.settings, width=0,
-                   style="Toolbar.Quiet.TButton").pack(side="left", padx=(0, 7))
+        self.key_button = ttk.Button(options, text=self.tr("快捷键设置"), command=self.settings, width=0,
+                                     style="Toolbar.Quiet.TButton")
+        self.key_button.pack(side="left", padx=(0, 7))
         self.mode_text.set("浅色" if self.config.dark else "深色")
-        ttk.Button(options, textvariable=self.mode_text, command=self.theme, width=0,
-                   style="Toolbar.TButton").pack(side="left")
+        self.theme_button = ttk.Button(options, textvariable=self.mode_text, command=self.theme, width=0,
+                   style="Toolbar.TButton")
+        self.theme_button.pack(side="left")
         ttk.Label(options, text=self.tr("字号"), style="Toolbar.TLabel").pack(side="left", padx=(10, 4))
         scale = ttk.Combobox(options, values=tuple(f"{size}%" for size in UI_SCALES), state="readonly",
                              width=5, style="Toolbar.TCombobox")
@@ -179,18 +188,29 @@ class App:
                 scale.set(f"{self.config.ui_scale}%")
 
         scale.bind("<<ComboboxSelected>>", resize)
-        connection.grid(row=1, column=0, sticky="w")
-        options.grid(row=1, column=1, columnspan=3, sticky="e", pady=(4, 0))
+        connection.grid(row=0, column=1, sticky="ew")
+        compact = ttk.Frame(head)
+        self.display_menu = menu = self.menu_button(compact, "设置")
+        menu.add_command(label=self.mode_text.get(), command=self.theme)
+        menu.add_command(label=self.tr("快捷键设置"), command=self.settings)
+        menu.add_separator()
+        for size in UI_SCALES:
+            label = f"{self.tr('字号')}   {size}%"
+            menu.add_command(label=label, command=lambda value=size: self.resize_ui(value),
+                             state="disabled" if size == self.config.ui_scale else "normal")
 
-        def arrange(event):
-            needs = sum(group.winfo_reqwidth() for group in (brand, connection, options, language))
-            wide = event.width >= needs + 30
-            if wide != (options.grid_info()["row"] == 0):
-                brand.grid_configure(columnspan=1 if wide else 3)
-                options.grid_configure(row=0 if wide else 1, column=2 if wide else 1, columnspan=1 if wide else 3,
-                                       padx=(0, 9) if wide else 0, pady=0 if wide else (4, 0))
-                connection.grid_configure(row=0 if wide else 1, column=int(wide))
+        def arrange(_=None):
+            full = self.tr("HOI4 作弊管理器")
+            short = not self.wide and head.winfo_width() < self.px(755)
+            name.configure(text="HOI4" if short else full)
+            if not self.wide and head.winfo_width() < self.px(975):
+                options.grid_remove()
+                compact.grid(row=0, column=2, sticky="e", padx=(0, 8))
+            else:
+                compact.grid_remove()
+                options.grid(row=0, column=2, sticky="e", padx=(0, 9))
 
+        self.arrange_header = arrange
         head.bind("<Configure>", arrange)
 
     def build(self):
@@ -202,8 +222,10 @@ class App:
         title = f"HOI4 Cheat Manager v{__version__}"
         self.root.title(title if self.config.language == "en" else f"{title} | 作弊管理器")
         self.style_widgets(p)
-        body = ttk.Frame(self.root, padding=(16, 10, 16, 9))
-        body.pack(fill="both", expand=True)
+        shell = ttk.Frame(self.root)
+        shell.pack(fill="both", expand=True)
+        body = ttk.Frame(shell, padding=(16, 12, 16, 9))
+        body.pack(side="right", fill="both", expand=True)
         self.build_header(body)
 
         actions = ttk.Frame(body)
@@ -216,6 +238,7 @@ class App:
         buttons.append(ttk.Button(actions, text=self.tr("阵营管理"), width=0,
                                   style="Action.Tint.TButton", command=self.open_factions))
         compact = None
+        self.wide = False
 
         def fit_actions(event=None):
             nonlocal compact
@@ -223,13 +246,15 @@ class App:
             if width <= 1:
                 return
             small = width < self.px(810)
-            if small == compact:
+            if (small, self.wide) == compact:
                 return
-            compact = small
+            compact = small, self.wide
             buttons[0].configure(image="" if small else self.icons["run"], compound="left")
             buttons[2].configure(text=self.tr("补给" if small else CHEAT_BUTTONS["refill"]))
             buttons[-1].configure(image="" if small else self.icons["flag"], compound="left")
-            for i, button in enumerate(buttons):
+            if self.wide:
+                buttons[-1].grid_remove()
+            for i, button in enumerate(buttons[:4] if self.wide else buttons):
                 style = ("Accent." if i == 0 else "Tint." if i == 4 else "")
                 button.configure(style=("Toolbar." if small else "Action.") + style + "TButton")
                 button.grid(row=0, column=i, sticky="ew", padx=(0, 5 if small else 10) if i < 4 else 0)
@@ -247,17 +272,18 @@ class App:
         self.pages = pages = ttk.Notebook(body)
         pages.pack(fill="both", expand=True)
         cheats = ttk.Frame(pages, padding=(0, 10, 0, 0))
-        gear = ttk.Frame(pages, padding=(10, 10))
+        gear = ttk.Frame(pages, padding=(0, 10, 0, 0))
         pages.add(cheats, text=self.tr("作弊列表"))
         pages.add(gear, text=self.tr("补给与军备"))
-        recommended = ttk.Frame(pages, padding=(9, 8))
+        recommended = ttk.Frame(pages, padding=(0, 10, 0, 0))
         pages.add(recommended, text=self.tr("推荐指令"))
         self.build_recommended(recommended)
 
         self.build_supplies(gear)
 
-        self.profiles = profiles = ttk.Frame(body)
-        ttk.Label(profiles, text=self.tr("当前方案"), style="Toolbar.TLabel").pack(side="left", padx=(0, 8))
+        self.profiles = profiles = ttk.Frame(shell)
+        profile_title = ttk.Label(profiles, text=self.tr("当前方案"), style="Toolbar.TLabel")
+        profile_title.pack(side="left", padx=(0, 8))
         self.profile_box = ttk.Combobox(profiles, textvariable=self.profile_name, state="readonly", width=11,
                                         style="Toolbar.TCombobox")
         self.profile_box.pack(side="left", fill="x", expand=True)
@@ -270,12 +296,10 @@ class App:
         tools = ttk.Frame(cheats)
         tools.pack(fill="x", pady=(0, 9))
         filters = ttk.Frame(tools)
-        ttk.Label(filters, text=" " + self.tr("搜索"), image=self.icons["search"], compound="left",
-                  style="Toolbar.TLabel").pack(side="left", padx=(0, 7))
-        self.search_field = search_field = ttk.Entry(filters, textvariable=self.search, width=7, style="Toolbar.TEntry")
-        search_field.pack(side="left", fill="x", expand=True)
-        search_field.bind("<Escape>", lambda _: self.reset_filters())
-        search_field.bind("<Down>", self.focus_first_match)
+        self.search_box = SearchBox(filters, self, self.search, "搜索效果或指令",
+                                    self.reset_filters, self.focus_first_match)
+        self.search_box.pack(side="left", fill="x", expand=True)
+        self.search_field = self.search_box.entry
 
         choices = {self.tr(kind): kind for kind in (ALL_KINDS, *KINDS)}
         self.kind_box = kind_box = ttk.Combobox(filters, values=tuple(choices), state="readonly", width=9,
@@ -302,7 +326,12 @@ class App:
                                            sticky="e" if wide else "ew", padx=(10, 0) if wide else 0,
                                            pady=0 if wide else (5, 0))
 
+        self.sidebar = sidebar = Sidebar(shell, self)
+        divider = ttk.Frame(shell, style="Hairline.TFrame", width=1)
+
         def place_profile(_=None):
+            if self.wide:
+                return
             if pages.index("current") != 0:
                 profiles.place_forget()
                 return
@@ -315,10 +344,60 @@ class App:
                 profiles.place_forget()
                 profiles.pack(in_=cheats, before=tools, fill="x", pady=(0, 6))
 
+        def page_changed(_=None):
+            index = pages.index("current")
+            if self.wide:
+                sidebar.select(index)
+                if index:
+                    actions.pack_forget()
+                elif not actions.winfo_manager():
+                    actions.pack(before=self.footer, fill="x", pady=(10, 12))
+            else:
+                place_profile()
+
+        def layout(event):
+            wide = event.width >= self.px(1050) and event.height >= self.px(535)
+            if wide == self.wide:
+                return
+            self.wide = wide
+            profiles.pack_forget()
+            profiles.place_forget()
+            manage = self.profile_menu.master
+            if wide:
+                sidebar.pack(side="left", fill="y", before=body)
+                divider.pack(side="left", fill="y", before=body)
+                self.brand.grid_remove()
+                self.page_title.grid(row=0, column=0, sticky="w", padx=(0, self.px(10)))
+                self.key_button.pack_forget()
+                pages.configure(style="Side.TNotebook")
+                profile_title.configure(style="Status.TLabel")
+                profile_title.pack_configure(side="top", anchor="w", padx=0, pady=(0, 6))
+                self.profile_box.pack_configure(side="top")
+                manage.pack_configure(side="top", fill="x", padx=0, pady=(8, 0))
+                profiles.pack(in_=sidebar.profile_slot, fill="x")
+                profiles.lift()
+            else:
+                sidebar.pack_forget()
+                divider.pack_forget()
+                self.page_title.grid_remove()
+                self.brand.grid(row=0, column=0, sticky="w")
+                self.key_button.pack(side="left", before=self.theme_button, padx=(0, 7))
+                pages.configure(style="TNotebook")
+                profile_title.configure(style="Toolbar.TLabel")
+                profile_title.pack_configure(side="left", anchor="center", padx=(0, 8), pady=0)
+                self.profile_box.pack_configure(side="left")
+                manage.pack_configure(side="right", fill="none", padx=(7, 0), pady=0)
+                if not actions.winfo_manager():
+                    actions.pack(before=self.footer, fill="x", pady=(10, 12))
+            self.arrange_header()
+            self.fit_actions()
+            page_changed()
+
         tools.bind("<Configure>", arrange_tools)
         tools_right.bind("<Configure>", arrange_tools)
-        pages.bind("<<NotebookTabChanged>>", place_profile)
+        pages.bind("<<NotebookTabChanged>>", page_changed)
         pages.bind("<Configure>", place_profile)
+        shell.bind("<Configure>", layout)
         self.build_workspace(cheats, p)
         pages.select(page)
 
@@ -360,20 +439,46 @@ class App:
         return "break"
 
     def build_supplies(self, page):
-        fuel = ttk.Frame(page, style="Panel.TFrame", padding=(16, 12))
-        fuel.pack(fill="x", pady=(0, 12))
-        fuel.columnconfigure(1, weight=1)
-        ttk.Label(fuel, text=self.tr("燃油数量"), style="Card.TLabel", font=self.face(18, "bold")).grid(
-            row=0, column=0, sticky="w", padx=(0, 10))
-        self.fuel_field = ttk.Entry(fuel, textvariable=self.fuel_amount, width=9, style="Card.Toolbar.TEntry")
-        self.fuel_field.grid(row=0, column=1, sticky="ew", padx=(0, 10))
+        px = self.px
+        top = ttk.Frame(page)
+        top.pack(fill="x")
+        top.columnconfigure(0, weight=3, uniform="cards")
+        top.columnconfigure(1, weight=2, uniform="cards")
+        pad = (px(13), px(10))
+        fuel = ttk.Frame(top, style="Panel.TFrame", padding=pad)
+        fuel.grid(row=0, column=0, padx=(0, px(9)), sticky="nsew")
+        fuel.columnconfigure(0, weight=1)
+        fuel.columnconfigure(1, weight=0)
+        ttk.Label(fuel, text=" " + self.tr("燃油数量"), image=self.icons["drop"], compound="left",
+                  style="Card.TLabel", font=self.face(19, "bold")).grid(row=0, columnspan=2, sticky="w")
+        self.fuel_field = ttk.Entry(fuel, textvariable=self.fuel_amount, width=8,
+                                    style="Card.Toolbar.TEntry", font=self.face(19))
+        self.fuel_field.grid(row=1, column=0, sticky="ew", padx=(0, 8), pady=(px(7),0))
         self.refuel_button = ttk.Button(fuel, text=self.tr("一键补燃油"), command=self.request_fuel, width=0,
                                         style="Card.Toolbar.Tint.TButton")
-        self.refuel_button.grid(row=0, column=2)
-        ttk.Button(fuel, text=self.tr("指定装备补充"), command=self.request_equipment, width=0,
-                   style="Toolbar.Card.TButton").grid(row=0, column=3, padx=(10, 0))
-        self.fuel_note = ttk.Label(fuel, style="CardMuted.TLabel")
-        self.fuel_note.grid(row=1, column=0, columnspan=4, sticky="w", pady=(8, 0))
+        self.refuel_button.grid(row=1, column=1, sticky="e", pady=(px(7), 0))
+        amounts = ttk.Frame(fuel, style="CardBody.TFrame")
+        amounts.grid(row=2, columnspan=2, sticky="ew", pady=(px(6),0))
+        self.amount_choices = []
+        for i, value in enumerate((10000, 100000, 500000)):
+            amounts.columnconfigure(i, weight=1, uniform="steps")
+            button = ttk.Button(amounts, text=f"{value:,}", width=0, style="Toolbar.Card.TButton",
+                                command=lambda qty=value: self.fuel_amount.set(str(qty)))
+            button.grid(row=0, column=i, padx=(0 if not i else 6, 0), sticky="ew")
+            self.amount_choices.append(button)
+        self.fuel_note = ttk.Label(fuel, style="CardMuted.TLabel", width=1)
+        self.fuel_note.grid(row=3, columnspan=2, sticky="ew", pady=(px(7), 0))
+        gear = ttk.Frame(top, style="Panel.TFrame", padding=pad)
+        gear.grid(row=0, column=1, sticky="nsew")
+        gear.columnconfigure(0, weight=1)
+        gear.rowconfigure(1, weight=1)
+        ttk.Label(gear, text=" " + self.tr("按型号补充"), image=self.icons["supply"], compound="left",
+                  style="Card.TLabel", font=self.face(19, "bold")).grid(row=0, sticky="w")
+        self.gear_tip = ttk.Label(gear, style="CardMuted.TLabel", width=1, justify="left",
+                                  text=self.tr("搜索中文名或型号，选中后填数量。"))
+        self.gear_tip.grid(row=1, sticky="new", pady=px(6))
+        ttk.Button(gear, text=self.tr("指定装备补充"), command=self.request_equipment, width=0,
+                   style="Card.Toolbar.Tint.TButton").grid(row=2, sticky="ew")
 
         def validate_amount(*_):
             try:
@@ -388,31 +493,51 @@ class App:
 
         watch_input(page, self.fuel_amount, validate_amount)
         validate_amount()
-        forces = ttk.Frame(page, style="Panel.TFrame", padding=(16, 12))
+        heading = ttk.Label(page, text=self.tr("军备升级预览"), font=self.face(19, "bold"))
+        heading.pack(anchor="w", pady=(px(16), px(8)))
+        forces = ttk.Frame(page)
         forces.pack(fill="x")
-        ttk.Label(forces, text=self.tr("军备升级预览"), style="Card.TLabel",
-                  font=self.face(19,"bold")).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 9))
-        tips = {"land": "按库存缺口补充已解锁的陆军装备。",
+        tips = {"land": "按缺口补充已解锁的陆军装备。",
                 "navy": "查看新舰设计与生产队列。",
                 "air": "补充已解锁的常规飞机。"}
-        descriptions = []
+        details = []
         for index, (service, title) in enumerate(FORCE_LABELS.items()):
             forces.columnconfigure(index, weight=1, uniform="forces")
-            gap = (0, 10 if index < 2 else 0)
-            ttk.Button(forces, text=self.tr(title), width=1, style="Toolbar.Card.TButton",
-                       command=lambda key=service: self.request_force(key)).grid(
-                           row=1, column=index, sticky="ew", padx=gap)
-            tip = ttk.Label(forces, text=self.tr(tips[service]), style="CardMuted.TLabel", width=1)
-            tip.grid(row=2, column=index, sticky="new", padx=gap, pady=(8, 0))
-            descriptions.append(tip)
+            card = ttk.Frame(forces, style="Panel.TFrame", padding=(px(9), px(11)))
+            card.grid(row=0, column=index, sticky="nsew", padx=(0, px(9) if index < 2 else 0))
+            icon = ttk.Label(card, image=self.icons[service], style="Card.TLabel")
+            icon.pack(pady=(0,px(6)))
+            tip = ttk.Label(card, text=self.tr(tips[service]), style="CardMuted.TLabel",
+                            justify="center", anchor="center", width=1)
+            tip.pack(fill="x", pady=(0,px(9)))
+            run = ttk.Button(card, text=self.tr(title), width=1, style="Toolbar.Card.TButton",
+                             command=lambda key=service: self.request_force(key))
+            run.pack(side="bottom", fill="x")
+            details.append((icon,tip,run))
 
         def layout(event):
-            for tip in descriptions:
-                if event.height >= self.px(300):
-                    tip.configure(wraplength=max(110, (event.width - 90)//3))
-                    tip.grid()
+            height, width = event.height, event.width
+            self.fuel_note.configure(wraplength=max(110, int(width*.6)-px(43)))
+            self.gear_tip.configure(wraplength=max(100, int(width*.4)-px(32)))
+            compact = height < px(380)
+            if height < px(310):
+                amounts.grid_remove()
+                self.gear_tip.grid_remove()
+                heading.pack_forget()
+                forces.pack_configure(pady=(px(7),0))
+            else:
+                amounts.grid()
+                self.gear_tip.grid()
+                heading.pack(before=forces, anchor="w", pady=(px(12), px(6)))
+                forces.pack_configure(pady=0)
+            for icon, tip, run in details:
+                if compact:
+                    tip.pack_forget()
+                    icon.pack_forget()
                 else:
-                    tip.grid_remove()
+                    icon.pack(before=run, pady=(0,px(6)))
+                    tip.configure(wraplength=max(110, width//3-px(34)))
+                    tip.pack(before=run, fill="x", pady=(0,px(9)))
         page.bind("<Configure>", layout)
 
     def build_recommended(self, parent):
@@ -480,7 +605,7 @@ class App:
         left.pack(side="left", fill="both", expand=True)
 
         def resize(event):
-            show_inspector = event.width >= self.px(885) and event.height >= self.px(287)
+            show_inspector = event.width >= self.px(808) and event.height >= self.px(317)
             if not show_inspector and right.winfo_manager():
                 right.pack_forget()
                 self.detail_button.pack(side="right", padx=(0, 5))
@@ -521,11 +646,17 @@ class App:
         self.tree.configure(yscrollcommand=scrollbar.set, xscrollcommand=scroll_horizontal)
         scrollbar.pack(side="right", fill="y")
         self.tree.pack(fill="both", expand=True)
-        self.empty_table = ttk.Label(table, style="CardMuted.TLabel")
+        self.empty_table = ttk.Frame(table, style="CardBody.TFrame")
+        self.empty_title = ttk.Label(self.empty_table, style="CardMuted.TLabel")
+        self.empty_title.pack()
+        self.empty_reset = ttk.Button(self.empty_table, text=self.tr("重置筛选"), command=self.reset_filters,
+                                      style="Label.TButton", width=0)
+        self.empty_reset.pack(pady=(3,0))
         self.tree.bind("<Button-1>", self.click_row)
         self.tree.bind("<Button-3>", self.row_menu)
         self.tree.bind("<Double-1>", self.edit_row)
         self.tree.bind("<Return>", lambda _: self.edit())
+        self.tree.bind("<Escape>", self.show_overview)
         self.tree.bind("<space>", lambda _: self.toggle_checked(self.index()))
         self.tree.bind("<<TreeviewSelect>>", self.select_row)
 
@@ -535,17 +666,21 @@ class App:
         ttk.Label(self.inspector_hint, text=self.tr("方案概览"), style="Card.TLabel",
                   font=self.face(21, "bold")).pack(anchor="w", pady=(0, 9))
         self.kind_counts = {}
+        self.kind_links = {}
         for kind in KINDS:
             row = ttk.Frame(self.inspector_hint, style="CardBody.TFrame")
             row.pack(fill="x", pady=3)
-            ttk.Label(row, text=self.tr(kind), style="CardMuted.TLabel").pack(side="left")
+            self.kind_links[kind] = link = ttk.Button(row, text=self.tr(kind), style="Label.TButton",
+                                                     width=0, command=lambda k=kind: self.filter_kind(k))
+            link.pack(side="left")
             self.kind_counts[kind] = ttk.Label(row, style="Card.TLabel", font=self.face(18,"bold"))
             self.kind_counts[kind].pack(side="right")
         ttk.Separator(self.inspector_hint).pack(fill="x", pady=12)
-        ttk.Label(self.inspector_hint, text=self.tr("选中一行查看指令详情，也可以单独执行。选中不会修改勾选状态。"),
+        ttk.Label(self.inspector_hint, text=self.tr("选择一行查看详情，或单独执行这条指令。"),
                   style="CardMuted.TLabel", wraplength=detail_width-6).pack(anchor="w")
         self.inspector_body = ttk.Frame(inspector, style="CardBody.TFrame")
-        self.run_one = ttk.Button(self.inspector_body, text=self.tr("仅执行此条"), width=0,
+        self._connected_label = None
+        self.run_one = ttk.Button(self.inspector_body, width=0,
                                   command=self.request_one, style="Single.Tint.TButton")
         self.run_one.pack(side="bottom", fill="x", pady=(8, 0))
         edit_bar = ttk.Frame(self.inspector_body, style="CardBody.TFrame")
@@ -555,6 +690,10 @@ class App:
         self.inspector_toggle = ttk.Button(edit_bar, width=0, style="Toolbar.Card.TButton",
                                            command=lambda: self.toggle_checked(self.index()))
         self.inspector_toggle.pack(side="left", fill="x", expand=True)
+        self.overview_button = ttk.Button(self.inspector_body, image=self.icons["back"], compound="left",
+                                          text=self.tr("方案概览"), command=self.show_overview,
+                                          style="Label.TButton", width=0)
+        self.overview_button.pack(anchor="w", pady=(0, self.px(4)))
         ttk.Label(self.inspector_body, textvariable=self.selected_label, style="Card.TLabel", font=self.face(22,"bold"),
                   wraplength=detail_width-5).pack(anchor="w")
         ttk.Label(self.inspector_body, textvariable=self.selected_meta, style="CardMuted.TLabel",
@@ -579,6 +718,13 @@ class App:
         self.detail_text.configure(yscrollcommand=scroll_details)
         self.refresh()
 
+    def show_overview(self, _=None):
+        self.tree.selection_remove(*self.tree.selection())
+        self.tree.focus("")
+        self.select_row()
+        self.tree.focus_set()
+        return "break"
+
     def request_one(self):
         index = self.index()
         if index is None or index not in self.displayed_rows:
@@ -599,7 +745,8 @@ class App:
             window.destroy()
             self.request_one()
 
-        self.dialog_actions(window, form, 1, run_one, label="仅执行此条", enter_anywhere=False)
+        self.dialog_actions(window, form, 1, run_one, label="仅执行此条" if self.ui_game else "仅预览此条",
+                            enter_anywhere=False)
         window.update_idletasks()
         self.center_dialog(window)
 
@@ -614,6 +761,8 @@ class App:
         self.log_toggle = ttk.Button(self.footer, command=self.toggle_log, width=0, style="Toolbar.Quiet.TButton",
                                      image=self.icons["clock"], compound="left")
         self.log_toggle.pack(side="left", padx=(0, 7))
+        self.undo_button = ttk.Button(self.footer, text=self.tr("撤销勾选"), image=self.icons["undo"],
+                                      compound="left", width=0, command=self.undo_checks, style="Toolbar.Tint.TButton")
         self.return_button = ttk.Button(self.footer, text=self.tr("返回游戏"), command=self.return_to_game,
                                         width=0, style="Toolbar.TButton")
         self.return_button.pack(side="right", padx=(8, 0))
@@ -624,9 +773,16 @@ class App:
         self.footer_status.pack(side="left", fill="x", expand=True)
         self.footer_status.bind("<Configure>", lambda event: self.footer_status.configure(
             wraplength=max(120, event.width - 4)))
+        self.footer.bind("<Configure>", self.fit_footer)
         self.refresh_result_card()
         self.log_panel = None
         self.show_log()
+
+    def fit_footer(self, event):
+        compact = self.px(875) > event.width and self.latest_results
+        text = "" if compact else self.tr("撤销勾选")
+        if self.undo_button.cget("text") != text:
+            self.undo_button.configure(text=text)
 
     def create_log_window(self):
         p = COLORS[self.config.dark]
@@ -837,6 +993,7 @@ class App:
     def apply_profile(self, updated):
         if self.commit_config(updated):
             self.selected = None
+            self.tree.selection_remove(*self.tree.selection())
             self.refresh()
         self.refresh_profiles()
 
@@ -893,6 +1050,7 @@ class App:
             self.root.configure(bg=palette["bg"])
             self.style_widgets(palette)
             self.mode_text.set("浅色" if self.config.dark else "深色")
+            self.display_menu.entryconfigure(0, label=self.mode_text.get())
             self.tree.tag_configure("stripe", background=palette["stripe"])
             self.tree.tag_configure("unchecked", foreground=palette["muted"])
             self.detail_text.configure(bg=palette["card"], fg=palette["ink"])
@@ -1032,28 +1190,44 @@ class App:
             self.tree.focus(str(self.selected))
         self.select_row()
         hidden = self.checked_count - checked
-        label = "执行全部勾选 · {0}" if hidden else "执行已选作弊 · {0}"
-        run_text = self.tr(label).format(self.plan_count)
-        if self.run_selected.cget("text") != run_text:
-            self.run_selected.configure(text=run_text)
-            self.fit_actions()
+        self.update_run_labels(hidden)
         counter = (self.tr("另有 {0} 条已勾选").format(hidden) if hidden else
                    self.tr("{0} / {1} 已勾选").format(checked, len(visible)))
         self.counter.configure(text=counter, style="Hidden.TLabel" if hidden else "Status.TLabel")
         if visible:
             self.empty_table.place_forget()
         else:
-            self.empty_table.configure(text=self.tr("没有匹配的指令" if total else "当前方案无指令"))
-            self.empty_table.place(relx=0.5, rely=0.5, anchor="center")
+            self.empty_title.configure(text=self.tr("没有匹配的指令" if total else "当前方案无指令"))
+            self.empty_reset.configure(text=self.tr("重置筛选" if total else "添加"),
+                                       command=self.reset_filters if total else self.add)
+            self.empty_table.place(relx=0.5, rely=0.5, y=self.px(13), anchor="center")
         self.list_menu.entryconfigure(3, state="normal" if checked < len(visible) else "disabled")
         self.list_menu.entryconfigure(4, state="normal" if checked else "disabled")
         self.list_menu.entryconfigure(5, state="normal" if self.previous_checks is not None else "disabled")
         self.reset_filter_button.state(["!disabled" if filtering else "disabled"])
+        if self.previous_checks is None:
+            self.undo_button.pack_forget()
+        elif not self.undo_button.winfo_manager():
+            self.undo_button.pack(side="left", after=self.log_toggle, padx=(0, 8))
 
     def matches(self):
         kind = self.kind_filter.get()
         return filtered_entries(self.config.entries, self.search.get(),
                                 None if kind == ALL_KINDS else kind, self.checked_filter.get(), self.config.language)
+
+    def update_run_labels(self, hidden):
+        connected = self.ui_game is not None
+        if connected:
+            label = "执行全部勾选 · {0}" if hidden else "执行已选作弊 · {0}"
+        else:
+            label = "预览全部勾选 · {0}" if hidden else "预览已选 · {0}"
+        text = self.tr(label).format(self.plan_count)
+        if self.run_selected.cget("text") != text:
+            self.run_selected.configure(text=text)
+            self.fit_actions()
+        if self._connected_label != connected:
+            self._connected_label = connected
+            self.run_one.configure(text=self.tr("仅执行此条" if connected else "仅预览此条"))
 
     def focus_search(self, _):
         if self.root.grab_current() is None:
@@ -1070,6 +1244,12 @@ class App:
             self.tree.focus(str(first))
             self.tree.see(str(first))
         return "break"
+
+    def filter_kind(self, kind):
+        # A category link is a filter, never a change to the preset.
+        selected = ALL_KINDS if self.kind_filter.get() == kind else kind
+        self.kind_box.set(self.tr(selected))
+        self.choose_kind(selected)
 
     def choose_kind(self, kind):
         self.kind_filter.set(kind)
@@ -1277,8 +1457,18 @@ class App:
         ttk.Label(form, text=self.tr("游戏控制台键")).grid(row=1, column=0, sticky="w", pady=4)
         ttk.Combobox(form, textvariable=key, values=tuple(console_keys),
                      state="readonly").grid(row=1, column=1, sticky="ew")
-        ttk.Label(form, text=self.tr("默认 F6，仅在游戏位于前台时打开主界面。"),
-                  style="Muted.TLabel", wraplength=self.px(440)).grid(row=2, column=0, columnspan=2, pady=(10, 0), sticky="w")
+        hint = ttk.Label(form, style="Muted.TLabel", wraplength=self.px(430))
+        hint.grid(row=2, column=0, columnspan=2, pady=(10, 0), sticky="w")
+
+        def validate(*_):
+            try:
+                parse_hotkey(value.get().strip())
+            except ValueError:
+                hint.configure(text=self.tr("请输入有效的按键组合，例如 Ctrl+Shift+F6。"), style="Hidden.TLabel")
+                confirm.state(["disabled"])
+            else:
+                hint.configure(text=self.tr("默认 F6，仅在游戏位于前台时打开主界面。"), style="Muted.TLabel")
+                confirm.state(["!disabled"])
 
         def submit():
             shortcut = value.get().strip()
@@ -1292,7 +1482,14 @@ class App:
                 window.destroy()
                 self.restyle()
 
-        self.dialog_actions(window, form, 3, submit)
+        confirm = self.dialog_actions(window, form, 3, submit, enter_anywhere=False)
+        field.bind("<Return>", lambda _: confirm.invoke())
+        ttk.Button(form, text=self.tr("还原 F6"), width=0, style="Toolbar.Quiet.TButton",
+                   command=lambda: value.set("F6")).grid(row=3, column=0, sticky="w", pady=(14, 0))
+        watch_input(window, value, validate)
+        validate()
+        window.update_idletasks()
+        self.center_dialog(window)
         field.focus_set()
         field.select_range(0, "end")
 
@@ -1364,21 +1561,37 @@ class App:
         self.refresh_connection_label()
         return self.ui_game
 
+    def fit_connection(self, width):
+        label = self.connection_label
+        if label is None:
+            return
+        text = self.connection.get()
+        space = width - self.connection_dot.winfo_reqwidth() - 12
+        if width > 1 and int(self.root.tk.call("font", "measure", self.face(16), text)) > space:
+            text = self.config.hotkeys["show"]
+        if label.cget("text") != text:
+            label.configure(text=text)
+
     def refresh_connection_label(self):
         state = "已找到游戏窗口" if self.ui_game else "未连接游戏"
         message = f"{state}  ·  {self.config.hotkeys['show']}"
         if self.connection.raw != message:
             self.connection.set(message)
+            if self.connection_label:
+                self.fit_connection(self.connection_label.master.winfo_width())
             if hasattr(self, "return_button") and self.return_button.winfo_exists():
                 self.return_button.state(["!disabled" if self.ui_game else "disabled"])
             self.connection_dot.configure(style="Connected.TLabel" if self.ui_game else "Status.TLabel")
+            if hasattr(self, "run_one") and self.run_one.winfo_exists():
+                shown = sum(self.config.entries[i].checked for i in self.displayed_rows)
+                self.update_run_labels(self.checked_count - shown)
 
     def return_to_game(self):
         game = self.game_for_ui()
         if not game or not game.activate():
             self.status.set("请从 Windows 任务栏切回游戏。")
 
-    def request_cheat(self, action, config=None):
+    def request_cheat(self, action, config=None, *, filtered_preview=False):
         if self.busy or self.cheat_pending or self.faction_pending or self.force_pending:
             self.status.set("请等待当前操作完成。")
             return
@@ -1395,6 +1608,8 @@ class App:
 
         single = action == "all" and config is not self.config and count == 1
         title = "仅执行此条" if single else CHEAT_BUTTONS[action]
+        if not ready and action == "all":
+            title = "仅预览此条" if single else "预览所选"
         window, form = self.dialog(title)
         window.resizable(True, True)
         form.columnconfigure(0, weight=1)
@@ -1409,7 +1624,7 @@ class App:
             heading += " · " + self.tr("{0} 项结果").format(results)
         ttk.Label(form, text=heading, font=self.face(22, "bold"), wraplength=width).grid(
             row=0, columnspan=2, sticky="w")
-        metadata = []
+        metadata = [self.tr("仅含当前可见的勾选项")] if filtered_preview else []
         hidden = 0
         if config is self.config:
             metadata.append(self.tr("当前方案 {0}").format(self.profile_name.get()))
@@ -1487,10 +1702,17 @@ class App:
             def preview_visible():
                 rows = [item for item in plan if item.identity in visible]
                 window.destroy()
-                self.request_cheat("all", replace(config, entries=rows))
+                self.request_cheat("all", replace(config, entries=rows), filtered_preview=True)
 
             ttk.Button(form, text=self.tr("仅预览可见勾选项"), command=preview_visible,
                        width=0, style="Toolbar.TButton").grid(row=4, column=0, sticky="w", pady=(14,0))
+        elif filtered_preview:
+            def preview_all():
+                window.destroy()
+                self.request_cheat("all")
+
+            ttk.Button(form, text=self.tr("返回全部预览"), command=preview_all, width=0,
+                       style="Toolbar.TButton").grid(row=4, column=0, sticky="w", pady=(14,0))
         self.fit_table_dialog(window)
         table.focus_set()
 

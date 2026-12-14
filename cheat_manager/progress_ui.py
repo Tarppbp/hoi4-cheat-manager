@@ -84,8 +84,8 @@ class ExecutionOverlay:
         left, right = px(18), width - px(18)
         canvas.delete("all")
         canvas.configure(width=width, bg=palette["card"])
-        canvas.create_oval(left, px(20), left + px(9), px(29), fill=accent, outline="")
-        heading = canvas.create_text(left + px(18), px(11), anchor="nw", width=right-left-px(18),
+        canvas.create_image(left, px(12), image=self.app.icons["mini"], anchor="nw")
+        heading = canvas.create_text(left + px(31), px(11), anchor="nw", width=right-left-px(31),
                                      text=tr(self.title), font=self.app.face(18, "bold"), fill=accent)
         top = canvas.bbox(heading)[3] + px(6)
         body = tr(self.detail)

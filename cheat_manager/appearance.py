@@ -1,5 +1,7 @@
 """The manager's shared Tk appearance. All controls retain their ttk bindings."""
 
+from functools import lru_cache
+from pathlib import Path
 from tkinter import font, ttk
 from PIL import Image, ImageDraw, ImageTk
 
@@ -25,6 +27,16 @@ def tile(size, fill, stroke=None, border=1, radius=9):
     return im.resize((size, size), Image.Resampling.LANCZOS)
 
 
+ASSETS = Path(__file__).with_name("assets")
+
+
+@lru_cache(maxsize=12)
+def logo(filename, size):
+    with Image.open(filename) as src:
+        return src.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+
+
+@lru_cache(maxsize=160)
 def symbol(name, size, color, paper):
     """Original line icons on a 24-unit grid, rendered at the selected text scale."""
     res = 4
@@ -39,11 +51,45 @@ def symbol(name, size, color, paper):
     def line(*coords):
         draw.line(pts(*coords), fill=color, width=width, joint="curve")
 
-    if name == "app":
-        draw.rounded_rectangle((0, 0, n-1, n-1), n * .25, fill="#0868df")
-        for y, x in ((6.5, 9), (12, 15), (17.5, 11)):
-            draw.line(pts(5, y, 19, y), fill="white", width=round(n * .055))
-            draw.ellipse(pts(x-2.15, y-2.15, x+2.15, y+2.15), fill="white", outline="#0868df", width=res)
+    if name == "drop":
+        draw.polygon(pts(12, 1, 5.5, 11, 18.5, 11), fill=color)
+        draw.ellipse(pts(4.3, 7.3, 19.7, 22.7), fill=color)
+        draw.arc(pts(7.3, 10.3, 16.7, 19.7), 95, 175, fill=paper, width=width)
+    elif name == "land":
+        line(2, 10, 12, 4, 22, 10)
+        line(2, 16, 12, 10, 22, 16)
+        line(2, 22, 12, 16, 22, 22)
+    elif name == "navy":
+        draw.ellipse(pts(9, 1, 15, 7), outline=color, width=width)
+        line(12, 6, 12, 21)
+        line(6, 10, 18, 10)
+        line(2, 14, 6, 19, 12, 22, 18, 19, 22, 14)
+        line(2, 18, 2, 14, 6, 14)
+        line(18, 14, 22, 14, 22, 18)
+    elif name == "air":
+        draw.polygon(pts(12,1,14,4,14,9,23,14,23,16,14,14,13.5,19,17,21.5,17,23,12,22,7,23,7,21.5,10.5,19,10,14,1,16,1,14,10,9,10,4), fill=color)
+    elif name == "list":
+        for y in (5, 12, 19):
+            line(9, y, 21, y)
+            draw.ellipse(pts(2, y-1.6, 5, y+1.6), fill=color)
+    elif name == "supply":
+        line(2, 7, 12, 2, 22, 7, 22, 17, 12, 22, 2, 17, 2, 7, 12, 12, 22, 7)
+        line(12, 12, 12, 22)
+        line(7, 4.5, 17, 9.5)
+    elif name == "ideas":
+        line(9, 3, 11, 10, 18, 12, 11, 14, 9, 21, 7, 14, 1, 12, 7, 10, 9, 3)
+        line(19, 1, 19, 8)
+        line(15.5, 4.5, 22.5, 4.5)
+    elif name == "close":
+        draw.ellipse(pts(1.5, 1.5, 22.5, 22.5), fill=color)
+        draw.line(pts(8,8,16,16), fill=paper, width=width)
+        draw.line(pts(8,16,16,8), fill=paper, width=width)
+    elif name == "back":
+        line(16, 4, 8, 12, 16, 20)
+    elif name == "undo":
+        line(9, 4, 3, 10, 9, 16)
+        line(4, 10, 15, 10)
+        draw.arc(pts(10, 10, 21, 21), 270, 90, fill=color, width=width)
     elif name == "run":
         draw.polygon(pts(6, 3, 21, 12, 6, 21), fill=color)
     elif name == "plus":
@@ -77,6 +123,28 @@ class Appearance:
         self.style.theme_use("clam")
         self.images = {}
         self.icons = {}
+        self.window_icon = None
+        self.window_images = {}
+
+    def update_logo(self, app):
+        path = ASSETS / ("Dark.ico" if app.config.dark else "Default.ico")
+        if path != self.window_icon:
+            # Cache the pixel-fitted ICO frames rather than reopening a file on every theme change.
+            if path not in self.window_images:
+                with Image.open(path) as icons:
+                    self.window_images[path] = [
+                        ImageTk.PhotoImage(icons.ico.getimage((size, size)), master=self.root)
+                        for size in (32, 16, 20, 24, 40, 48, 64)
+                    ]
+            self.root.iconphoto(True, *self.window_images[path])
+            self.window_icon = path
+        for key, size in (("app", 37), ("brand", 44), ("mini", 23)):
+            icon = logo(path, app.px(size))
+            previous = self.icons.get(key)
+            if previous and previous.width() == icon.width:
+                previous.paste(icon)
+            else:
+                self.icons[key] = ImageTk.PhotoImage(icon, master=self.root)
 
     def surface(self, name, px, states, radius=9):
         """Share immutable image elements across windows, scales and theme switches."""
@@ -100,7 +168,11 @@ class Appearance:
         for key, value in (("font", face(19)), ("background", p["card"]), ("foreground", p["ink"]),
                            ("selectBackground", p["select"]), ("selectForeground", p["ink"])):
             self.root.option_add("*TCombobox*Listbox." + key, value)
-        for name, color, size in (("app", "ink", 33), ("run", "accent_ink", 17), ("flag", "accent", 20),
+        self.update_logo(app)
+        for name, color, size in (("land", "accent", 28), ("navy", "accent", 28),
+                                  ("air", "accent", 28), ("drop", "accent", 25),
+                                  ("list", "accent", 21), ("supply", "accent", 21), ("ideas", "accent", 21),
+                                  ("back", "accent", 16), ("undo", "accent", 18), ("close", "muted", 18), ("run", "accent_ink", 17), ("flag", "accent", 20),
                                   ("search", "muted", 18), ("plus", "accent", 18), ("clock", "muted", 18),
                                   ("check", "accent", 21), ("empty", "muted", 21), ("edit", "accent", 18), ("arrow", "muted", 15)):
             img = symbol(name, px(size), p[color], p["accent_ink" if name == "check" else "card"])
@@ -127,7 +199,9 @@ class Appearance:
         panel = self.surface("panel", px, [("", p["card"], p["line"], 1)], radius=12)
         style.layout("Panel.TFrame", [(panel, {"sticky": "nswe"})])
         style.configure("Panel.TFrame", background=p["bg"])
-        style.configure("TSeparator", background=p["line"])
+        style.configure("TSeparator", background=p["line"], lightcolor=p["line"], darkcolor=p["line"],
+                        bordercolor=p["line"])
+        style.configure("Hairline.TFrame", background=p["line"])
         self.buttons(p, px, face)
         self.inputs(p, px, face)
         self.lists(p, px, face)
@@ -145,6 +219,10 @@ class Appearance:
             ("TButton", "input", "line", "ink", "hover", "down", "focus"),
             ("Accent.TButton", "accent", None, "accent_ink", "active", "pressed", "ink"),
             ("Tint.TButton", "tint", None, "accent", "select", "down", "focus"),
+            ("Nav.TButton", "bg", None, "ink", "group", "down", "focus"),
+            ("Current.TButton", "tint", None, "accent", "select", "down", "focus"),
+            ("Clear.TButton", "input", None, "muted", "hover", "down", "focus"),
+            ("Label.TButton", "card", None, "accent", "hover", "down", "focus"),
             ("Quiet.TButton", "bg", None, "ink", "group", "down", "focus"),
             ("Card.TButton", "card", "line", "ink", "hover", "down", "focus"),
             ("Review.TButton", "input", "line", "warning", "hover", "down", "focus"),
@@ -155,6 +233,13 @@ class Appearance:
                             font=face(19), padding=(px(11), px(5)), borderwidth=0)
             base = p["card" if name=="Card.TButton" else "bg"]
             style.map(name, background=[("disabled",base),("active",base)], foreground=[("disabled", p["muted"]), ("!disabled", p[color])])
+        for name in ("Nav", "Current"):
+            style.configure(name+".TButton", font=face(18,"bold" if name=="Current" else "normal"),
+                            padding=(px(11),px(9)), anchor="w")
+        style.configure("Clear.TButton", background=p["input"], padding=0)
+        style.map("Clear.TButton", background=[("active",p["input"])])
+        style.configure("Label.TButton", background=p["card"], font=face(16), padding=(px(4),px(3)))
+        style.map("Label.TButton", background=[("active",p["card"])])
         for name in ("Action", "Action.Accent", "Action.Tint", "Action.Card"):
             style.configure(name+".TButton", font=face(18, "bold" if name=="Action.Accent" else "normal"),
                             padding=(px(11), px(6)))
@@ -178,6 +263,12 @@ class Appearance:
         field = self.surface("field", px, [
             ("", p["input"], p["line"], 1), ("focus", p["input"], p["focus"], 2),
             ("active", p["input"], p["muted"], 1)])
+        style.layout("Search.TFrame", [(field, {"sticky":"nswe"})])
+        style.configure("Search.TFrame", background=p["bg"])
+        style.configure("Search.TLabel", foreground=p["muted"], background=p["input"], font=face(17))
+        style.layout("Search.TEntry", [("Entry.textarea", {"sticky":"nswe"})])
+        style.configure("Search.TEntry", fieldbackground=p["input"], foreground=p["ink"],
+                        background=p["input"], insertcolor=p["ink"], padding=0, borderwidth=0)
         for name in ("Entry", "Combobox"):
             parts = [(name+".padding", {"sticky":"nswe","children":[(name+".textarea", {"sticky":"nswe"})]})]
             if name == "Combobox":
@@ -221,10 +312,16 @@ class Appearance:
                         background=p["bg"], foreground=p["muted"], borderwidth=0)
         style.map("TNotebook.Tab", foreground=[("selected",p["accent"]),("active",p["ink"])],
                   expand=[("selected",(0,0,0,0))])
+        style.layout("Side.TNotebook.Tab", [])
+        style.configure("Side.TNotebook", tabmargins=0, borderwidth=0, padding=0)
         for orientation in ("Vertical","Horizontal"):
             style.configure(orientation+".TScrollbar", troughcolor=p["card"], background=p["line"],
                             arrowcolor=p["muted"], bordercolor=p["card"], lightcolor=p["line"],
                             darkcolor=p["line"], arrowsize=px(13), gripcount=0, borderwidth=0)
+        for orient in ("Vertical","Horizontal"):
+            key = orient+".TScrollbar"
+            style.map(key, background=[("disabled", p["card"]),("active",p["muted"])],
+                      arrowcolor=[("disabled",p["card"])],troughcolor=[("disabled",p["card"])])
         style.configure("Treeview", background=p["card"], fieldbackground=p["card"], foreground=p["ink"],
                         borderwidth=0, bordercolor=p["card"], lightcolor=p["card"], darkcolor=p["card"],
                         rowheight=px(39), font=face(20))

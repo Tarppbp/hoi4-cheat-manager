@@ -108,6 +108,11 @@ class ManagerInteractionTests(unittest.TestCase):
         press("仅预览可见勾选项")
         self.assertEqual(visible_commands(), ["tp"])
         app.queue_cheat.assert_not_called()
+        press("返回全部预览")
+        self.assertEqual(len(visible_commands()), 19)
+        press("仅预览可见勾选项")
+        self.assertEqual(visible_commands(), ["tp"])
+        app.queue_cheat.assert_not_called()
         press("执行并返回游戏")
         app.queue_cheat.assert_called_once()
         self.assertEqual([row.command for row in app.queue_cheat.call_args.args[2].entries], ["tp"])
@@ -161,3 +166,98 @@ class ManagerInteractionTests(unittest.TestCase):
             self.assertIn("12,345", app.fuel_note.cget("text"))
         app.queue_cheat.assert_not_called()
 
+    def test_switch_layout_preserves_navigation_and_visible_profile(self):
+        app = self.app
+        app.search.set("tp")
+        for size, expected in (("1650x980", True), ("960x660", False), ("1650x980", True)):
+            self.root.geometry(size + "+4200+3000")
+            self.root.update()
+            self.assertEqual(app.wide, expected)
+            self.assertEqual(bool(app.sidebar.winfo_ismapped()), expected)
+            self.assertTrue(app.profile_box.winfo_ismapped())
+            if expected:
+                self.assertLess(self.root.winfo_children()[0].winfo_children().index(app.sidebar),
+                                self.root.winfo_children()[0].winfo_children().index(app.profiles))
+                app.sidebar.items[1].invoke()
+            else:
+                app.pages.select(1)
+            self.root.update()
+            self.assertTrue(app.refuel_button.winfo_ismapped())
+            self.assertEqual(bool(app.run_selected.winfo_ismapped()), not expected)
+            app.pages.select(0)
+            self.root.update()
+            self.assertTrue(app.run_selected.winfo_ismapped())
+            self.assertEqual(app.selected, 5)
+            self.assertEqual(app.search.get(), "tp")
+        app.queue_cheat.assert_not_called()
+
+    def test_filter_navigation_and_clear_text_do_not_change_checks(self):
+        from cheat_manager.model import SWITCH
+        app = self.app
+        before = app.config.entries.copy()
+        app.kind_links[SWITCH].invoke()
+        app.search.set("ＴＰ")
+        self.root.update()
+        self.assertEqual(app.displayed_rows, (5,))
+        app.search_box.clear.invoke()
+        self.assertEqual(len(app.displayed_rows), 9)
+        self.assertEqual(app.kind_filter.get(), SWITCH)
+        app.show_overview()
+        self.assertIsNone(app.index())
+        app.kind_links[SWITCH].invoke()
+        self.assertEqual(len(app.displayed_rows), 19)
+        app.search.set("no match here")
+        self.assertEqual(app.displayed_rows, ())
+        app.empty_reset.invoke()
+        self.assertEqual(len(app.displayed_rows), 19)
+        self.assertEqual(app.config.entries, before)
+        self.assertIsNone(app.previous_checks)
+        app.queue_cheat.assert_not_called()
+
+    def test_quick_fuel_choices_only_change_the_field(self):
+        app = self.app
+        saved = app.config.fuel_amount
+        with patch.object(app, "queue_supplies") as send:
+            for choice, amount in zip(app.amount_choices, (10000, 100000, 500000)):
+                choice.invoke()
+                self.assertEqual(app.fuel_amount.get(), str(amount))
+                self.assertEqual(app.config.fuel_amount, saved)
+                self.assertIn(f"{amount:,}", app.fuel_note.cget("text"))
+            send.assert_not_called()
+        app.queue_cheat.assert_not_called()
+
+    def test_offline_preview_and_simulated_game_foreground(self):
+        app = self.app
+        game = app.ui_game
+        app.ui_game = None
+        app.refresh_connection_label()
+        self.assertIn("预览", app.run_selected.cget("text"))
+        self.assertIn("预览", app.run_one.cget("text"))
+        app.listener.interrupt = 12
+        with patch.object(app, "show_main") as show:
+            game.active.return_value = False
+            app.open_from_game(game, 12)
+            show.assert_not_called()
+            game.active.return_value = True
+            app.open_from_game(game, 11)
+            show.assert_not_called()
+            app.open_from_game(game, 12)
+            show.assert_called_once()
+            self.assertIn("执行", app.run_selected.cget("text"))
+            self.assertIn("执行", app.run_one.cget("text"))
+        app.queue_cheat.assert_not_called()
+
+    def test_theme_switch_uses_both_icon_sets_without_leaks(self):
+        app = self.app
+        before = app.appearance.window_icon
+        app.theme()
+        self.root.update()
+        self.assertNotEqual(app.appearance.window_icon, before)
+        count = len(self.root.tk.call("image", "names"))
+        for i in range(3):
+            app.theme()
+            self.root.update()
+        self.assertEqual(app.appearance.window_icon, before)
+        self.assertEqual(len(app.appearance.window_images), 2)
+        self.assertEqual(len(self.root.tk.call("image", "names")), count)
+        app.queue_cheat.assert_not_called()
